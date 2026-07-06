@@ -1,0 +1,16 @@
+{
+  "skills": [
+    {
+      "name": "file_summary",
+      "description": "Summarize a local source or document file.",
+      "enabled": true,
+      "command": "builtin:file_summary"
+    },
+    {
+      "name": "shell_command",
+      "description": "Run a safe shell command after permission checks.",
+      "enabled": true,
+      "command": "builtin:shell"
+    }
+  ]
+}

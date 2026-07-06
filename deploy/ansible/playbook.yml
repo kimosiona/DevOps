@@ -1,0 +1,26 @@
+---
+- name: Deploy AI coding agent
+  hosts: devops_targets
+  gather_facts: false
+
+  vars:
+    app_name: devops_app
+    app_dir: /tmp/devops_app
+
+  tasks:
+    - name: Create application directory
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy application binary when available
+      ansible.builtin.copy:
+        src: ../../build/{{ app_name }}
+        dest: "{{ app_dir }}/{{ app_name }}"
+        mode: "0755"
+      ignore_errors: true
+
+    - name: Show deployment hint
+      ansible.builtin.debug:
+        msg: "Deployment skeleton is ready. Build the binary before running this playbook."

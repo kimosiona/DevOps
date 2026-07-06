@@ -53,10 +53,21 @@ install_manifest.txt
 compile_commands.json
 
 # Temporary files
+.DS_Store
 *.tmp
 *.log
 *.bak
 *.swp
+.env
+.env.*
+
+# Local executable generated during manual builds
+src/main
+
+# Runtime data
+data/
+logs/*
+!logs/.gitkeep
 
 # vcpkg
 vcpkg_installed/
