@@ -3,6 +3,7 @@
 int main()
 {
     std::cout << "Test\n";
+    std::cout << "Hello World\n";
     std::cout << "Initialize\n";
     return 0;
 }
