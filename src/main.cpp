@@ -2,6 +2,7 @@
 
 int main()
 {
+    std::cout << "Hello world!\n";
     std::cout << "Test\n";
     std::cout << "Initialize\n";
     return 0;
