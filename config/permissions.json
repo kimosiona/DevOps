@@ -1,0 +1,26 @@
+{
+  "dangerous_commands": [
+    "rm",
+    "rmdir",
+    "mv",
+    "chmod",
+    "chown",
+    "sudo",
+    "dd"
+  ],
+  "protected_paths": [
+    "/",
+    "/System",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/etc",
+    "~/.ssh"
+  ],
+  "require_confirmation_for": [
+    "delete_file",
+    "overwrite_file",
+    "execute_shell",
+    "write_protected_path"
+  ]
+}

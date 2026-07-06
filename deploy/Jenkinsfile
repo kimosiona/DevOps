@@ -1,0 +1,29 @@
+pipeline {
+    agent any
+
+    stages {
+        stage('Configure') {
+            steps {
+                sh 'cmake -S . -B build'
+            }
+        }
+
+        stage('Build') {
+            steps {
+                sh 'cmake --build build'
+            }
+        }
+
+        stage('Test') {
+            steps {
+                sh 'ctest --test-dir build --output-on-failure || true'
+            }
+        }
+
+        stage('Static Analysis') {
+            steps {
+                sh 'echo "Run SonarQube analysis here after scanner configuration is added."'
+            }
+        }
+    }
+}

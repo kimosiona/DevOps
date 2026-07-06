@@ -1,64 +1,60 @@
 # AGENTS.md
 
-这个仓库目前是一个从 0 起步的 C++17 / CMake 练习项目。后续协作者或 AI 助手进入项目时，请先按下面顺序理解和推进，不要一上来做大范围重构。
+## Project Overview
 
-## 项目现状
+本项目选题为“AI 编程智能体”。目标是开发一个 C++ 终端文本交互界面
+（TUI）应用，能够理解用户输入的编程任务，支持多轮对话、上下文管理、
+工具调用、执行过程展示，并完成本地开发场景中的常见辅助工作。
 
-- 构建系统：CMake，入口在 `CMakeLists.txt`。
-- 主程序：`src/main.cpp`，当前只输出初始化信息。
-- 文档目录：`docs/` 已预留需求、设计、API、Git 工作流文档，但内容还很少。
-- 测试目录：`tests/` 已预留，当前还没有测试用例。
+## Required Capabilities
 
-## 从 0 开始的建议
+- 任务输入与上下文管理。
+- 多轮对话与任务状态跟踪。
+- 本地文件读取、写入和编辑。
+- Shell 命令执行与结果回显。
+- Web 搜索与检索结果整理。
+- Skill 注册、调用与结果管理。
+- MCP 服务接入与调用。
+- 执行日志记录与历史回放。
+- 危险操作提示与权限控制。
+- TUI 展示任务过程、工具输出和最终结果。
 
-1. 先把目标写清楚  
-   在 `docs/requirements.md` 里补充项目要解决什么问题、用户是谁、最小可运行功能是什么。先写 3 到 5 条具体需求，不要一开始追求完整。
+## Tech Stack
 
-2. 先保证能稳定构建  
-   使用下面命令做本地构建检查：
+- Language: C++17 or later.
+- Build: CMake.
+- Interface: TUI terminal text interface.
+- Storage: JSON first; SQLite can be introduced when query/history needs grow.
+- Tooling: file I/O, process management, shell command execution, HTTP requests,
+  and plugin-style tool dispatch.
+- Version control: Git.
+- CI/CD: Jenkins for automated build and tests; Ansible for deployment.
+- Code quality: SonarQube static analysis.
 
-   ```bash
-   cmake -S . -B build
-   cmake --build build
-   ./build/devops_app
-   ```
+## Directory Rules
 
-3. 让目录职责固定下来  
-   建议保持下面结构：
+- `src/`: C++ implementation files.
+- `include/`: public and internal headers.
+- `src/tui` and `include/tui`: terminal UI rendering and interaction.
+- `src/agent` and `include/agent`: task planning, state tracking, dialogue flow.
+- `src/context` and `include/context`: conversation and workspace context.
+- `src/tools` and `include/tools`: local tools such as file, shell, and web tools.
+- `src/skills` and `include/skills`: skill registration and dispatch.
+- `src/storage` and `include/storage`: JSON or SQLite persistence.
+- `src/logging` and `include/logging`: execution logs and history replay.
+- `src/permission` and `include/permission`: dangerous operation checks.
+- `config/`: sample JSON configuration files.
+- `docs/`: requirements, design, API, DevOps, and milestone documents.
+- `scripts/`: local helper scripts for build, test, lint, and run.
+- `deploy/`: Jenkins and Ansible deployment files.
 
-   - `src/`：主程序和业务实现。
-   - `include/`：对外头文件。
-   - `tests/`：自动化测试。
-   - `docs/`：需求、设计、接口和开发流程。
-   - `scripts/`：开发辅助脚本。
+## Development Rules
 
-4. 小步实现功能  
-   每次只做一个明确功能，例如先实现命令行参数解析，再实现配置读取，再实现日志输出。不要把多个方向混在一次提交里。
-
-5. 尽早加测试  
-   当业务逻辑从 `main.cpp` 中拆出来后，把可测试逻辑放进独立函数或类，再在 `tests/` 中补测试。测试命令应写进 README 或本文件。
-
-6. 逐步补全文档  
-   - `docs/requirements.md`：写需求和验收标准。
-   - `docs/design.md`：写模块划分、数据流和关键设计选择。
-   - `docs/api.md`：如果后续有接口或命令行参数，在这里记录。
-   - `docs/git-workflow.md`：写分支、提交信息、代码评审规则。
-
-7. 保持提交干净  
-   提交前检查：
-
-   ```bash
-   git status --short
-   cmake --build build
-   ```
-
-   不要提交本地生成物，例如 `.DS_Store`、临时二进制和无关缓存。
-
-## 给后续助手的工作规则
-
-- 先阅读 `README.md`、`CMakeLists.txt`、`docs/` 和相关源码，再开始改动。
-- 优先补齐缺失的最小功能和文档，不要提前引入复杂框架。
-- 修改构建逻辑时，同步更新构建说明。
-- 新增源码文件时，记得加入 `CMakeLists.txt`。
-- 如果发现已有未提交改动，不要擅自回滚；先确认是否与当前任务有关。
-- 所有建议和实现都应贴合当前项目规模：简单、可运行、容易验证。
+- Keep changes small and tied to one feature or document at a time.
+- Do not introduce a web frontend/backend stack unless the project topic changes.
+- Do not hard-code API keys, tokens, or private endpoints.
+- Read secrets from environment variables or ignored local config files.
+- Add or update basic tests when adding behavior.
+- Update `CMakeLists.txt` whenever new C++ source files are added.
+- Before committing, run the local build and test scripts when available.
+- Ask before performing destructive file operations or shell commands.

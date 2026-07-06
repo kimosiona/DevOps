@@ -58,9 +58,16 @@ compile_commands.json
 *.log
 *.bak
 *.swp
+.env
+.env.*
 
 # Local executable generated during manual builds
 src/main
+
+# Runtime data
+data/
+logs/*
+!logs/.gitkeep
 
 # vcpkg
 vcpkg_installed/
