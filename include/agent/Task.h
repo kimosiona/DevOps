@@ -14,6 +14,7 @@ enum class TaskStatus {
 
 std::string ToString(TaskStatus status);
 
+//defination of a task, including id, input, status and result
 struct Task {
     std::string id;
     std::string input;
