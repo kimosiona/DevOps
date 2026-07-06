@@ -1,10 +1,8 @@
 #include <iostream>
-
+#include "tui/TuiApp.h"
 int main()
 {
-    std::cout << "Hello world!\n";
-    std::cout << "Test\n";
-    std::cout << "Hello World\n";
-    std::cout << "Initialize\n";
-    return 0;
+    devops::tui::TuiApp app;
+
+    return app.Run();
 }
