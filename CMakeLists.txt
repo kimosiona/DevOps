@@ -4,7 +4,14 @@ project(DevOps)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_executable(devops_app
     src/main.cpp
+    src/agent/Agent.cpp
+)
+
+target_include_directories(devops_app
+    PRIVATE
+        include
 )
