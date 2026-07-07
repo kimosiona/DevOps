@@ -1,10 +1,10 @@
 #include "agent/Agent.h"
 
-#include <cctype>
 #include <sstream>
 #include <string>
 
 #include "tools/FileReadTool.h"
+#include "tools/FileWriteTool.h"
 
 namespace {
 
@@ -31,6 +31,27 @@ bool TryParseReadCommand(const std::string& input, std::string& path)
 
     path = Trim(trimmed.substr(prefix.size()));
     return !path.empty();
+}
+
+bool TryParseWriteCommand(const std::string& input, std::string& path, std::string& content)
+{
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "write ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    std::istringstream stream(trimmed.substr(prefix.size()));
+    stream >> path;
+    if (path.empty()) {
+        return false;
+    }
+
+    std::string remaining;
+    std::getline(stream, remaining);
+    content = Trim(remaining);
+    return !content.empty();
 }
 
 }  // namespace
@@ -76,7 +97,7 @@ Task Agent::RunTask(Task task)
 
     const std::string input = Trim(task.input);
 
-    if(task.input.empty())
+    if(input.empty())
     {
         task.status = TaskStatus::Failed;
         task.error = "Input is empty";
@@ -97,14 +118,45 @@ Task Agent::RunTask(Task task)
         std::string path;
         if (TryParseReadCommand(input, path)) 
         {
-            task.result = "Read command recognized: " + path +
-                          "\nWaiting for ToolDispatcher implementation.";
-            task.status = TaskStatus::Done;
+            tools::FileReadTool file_read_tool;
+            const auto result = file_read_tool.Read(path);
+
+            if(result.success)
+            {
+                task.result = "FileReadTool read: " + path + "\n\n" + result.content;
+                task.status = TaskStatus::Done;
+            }
+            else
+            {
+                task.status = TaskStatus::Failed;
+                task.error = "FileReadTool failed: " + result.error;
+            }
         } 
         else 
         {
-            task.status = TaskStatus::Failed;
-            task.error = "Unknown command: " + input;
+            std::string write_path;
+            std::string write_content;
+            if (TryParseWriteCommand(input, write_path, write_content))
+            {
+                tools::FileWriteTool file_write_tool;
+                const auto result = file_write_tool.Write(write_path, write_content);
+
+                if(result.success)
+                {
+                    task.result = "FileWriteTool wrote: " + write_path;
+                    task.status = TaskStatus::Done;
+                }
+                else
+                {
+                    task.status = TaskStatus::Failed;
+                    task.error = "FileWriteTool failed: " + result.error;
+                }
+            }
+            else
+            {
+                task.status = TaskStatus::Failed;
+                task.error = "Unknown command: " + input;
+            }
         }
     }
 

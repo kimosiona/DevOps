@@ -53,7 +53,7 @@ namespace devops::tui
                   << "status = " << agent::ToString(task.status) << std::endl;
 
         if (task.status == agent::TaskStatus::Failed) {
-            std::cout << "Error: " << task.result << std::endl;
+            std::cout << "Error: " << task.error << std::endl;
         } else {
             std::cout << "--- Output ---\n";
             std::cout << task.result << std::endl;
@@ -69,7 +69,7 @@ namespace devops::tui
     std::cout << "╔═════════════════════════════════════════╗\n";
     std::cout << "║         AI Coding Agent v0.2            ║\n";
     std::cout << "╠═════════════════════════════════════════╣\n";
-    std::cout << "║  Tools: read | write | shell | search   ║\n";
+    std::cout << "║  Tools: read | write                    ║\n";
     std::cout << "║  Type 'help' for usage info.            ║\n";
     std::cout << "╚═════════════════════════════════════════╝\n";
 }
@@ -81,13 +81,9 @@ void TuiApp::PrintHelp() const {
     std::cout << "\nTool commands:\n";
     std::cout << "  read <path>       Read a file\n";
     std::cout << "  write <path> <text>  Write text to a file\n";
-    std::cout << "  shell <command>   Execute a shell command\n";
-    std::cout << "  search <query>    Search the web (placeholder)\n";
     std::cout << "\nExamples:\n";
     std::cout << "  read README.md\n";
     std::cout << "  write output.txt Hello, world!\n";
-    std::cout << "  shell ls -la\n";
-    std::cout << "  search how to sort in C++\n";
 }
 
 
