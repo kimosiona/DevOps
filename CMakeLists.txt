@@ -10,9 +10,13 @@ add_executable(devops_app
     src/main.cpp
     src/agent/Agent.cpp
     src/context/ContextManager.cpp
+    src/permission/PermissionManager.cpp
+    src/permission/RiskLevel.cpp
     src/tui/TuiApp.cpp
     src/tools/FileReadTool.cpp
     src/tools/FileWriteTool.cpp
+    src/tools/ShellTool.cpp
+    src/tools/ToolDispatcher.cpp
 )
 
 target_include_directories(devops_app

@@ -20,10 +20,11 @@ The project should demonstrate an agent-style workflow:
 1. A user enters a programming task in the TUI.
 2. `TuiApp` sends the input to `Agent`.
 3. `Agent` creates and runs a `Task`.
-4. Tools such as file read/write are selected and executed.
-5. The TUI shows status, output, or errors.
-6. Later stages add permissions, logging, history replay, shell tools, web
-   search, skills, and MCP.
+4. `Agent` delegates tool commands to `ToolDispatcher`.
+5. `ToolDispatcher` asks `PermissionManager` to evaluate risky operations.
+6. Tools such as file read/write and shell execution are selected and executed.
+7. The TUI shows status, output, permission prompts, or errors.
+8. Later stages add logging, history replay, web search, skills, and MCP.
 
 ## Current Implementation Baseline
 
@@ -35,6 +36,10 @@ The current practical baseline is:
 - `ContextManager` stores user and agent messages.
 - `FileReadTool` reads regular files.
 - `FileWriteTool` writes or appends file content.
+- `ShellTool` executes shell commands with cross-platform implementations:
+  Windows uses `CreateProcessA`; macOS/Linux use POSIX process APIs.
+- `ToolDispatcher` routes `read`, `write`, `shell`, and `run` commands.
+- `PermissionManager` evaluates file and shell risks before tool execution.
 - `CMakeLists.txt` must include every new `.cpp` file that should be compiled.
 - `.clang-format` exists and is based on Google style.
 
@@ -44,10 +49,22 @@ Expected working demo commands:
 read README.md
 write output.txt hello
 read output.txt
+shell pwd
+shell rm -rf temp
+n
 exit
 ```
 
 Before claiming a feature is done, build and run a small interactive check.
+
+Current permission behavior:
+
+- Low and medium risk operations are auto-approved.
+- High risk operations ask for confirmation.
+- Overwriting an existing file, writing sensitive paths, and dangerous shell
+  commands such as `rm -rf`, `sudo`, or `chmod` are high risk.
+- `PermissionManager` currently owns the confirmation prompt. A later cleanup
+  should move user interaction toward the TUI layer.
 
 ## Important First Checks
 
@@ -109,7 +126,7 @@ separate commit so formatting does not hide behavioral changes.
   transitions, and high-level orchestration.
 - `include/context`, `src/context`: conversation and local context memory.
 - `include/tools`, `src/tools`: concrete tools such as file read/write, shell,
-  web search, and later tool dispatch.
+  web search, and tool dispatch.
 - `include/permission`, `src/permission`: risk evaluation and user confirmation
   for dangerous operations.
 - `include/logging`, `src/logging`: execution events and logs.
@@ -135,6 +152,16 @@ Keep work split by area to avoid conflicts:
 
 Only one person should edit `CMakeLists.txt` during a merge-heavy task.
 
+Recommended current split:
+
+- Tool flow owner: `include/tools/ToolDispatcher.h`, `src/tools/ToolDispatcher.cpp`,
+  `include/agent`, `src/agent`, and TUI command text.
+- Permission owner: `include/permission`, `src/permission`, and
+  `config/permissions.json`.
+- Shell owner: `include/tools/ShellTool.h`, `src/tools/ShellTool.cpp`, and
+  cross-platform command execution checks.
+- Docs/demo owner: `README.md`, `docs`, and demo scripts or test notes.
+
 ## Coding Rules
 
 - Use C++17.
@@ -155,24 +182,32 @@ Only one person should edit `CMakeLists.txt` during a merge-heavy task.
 
 ## Next Recommended Work
 
-The next best feature is `PermissionManager`.
+The next best milestone is a stable M4 local-tools demo.
 
-Minimum useful scope:
+Minimum demo scope:
 
-1. Define `RiskLevel`, `PermissionRequest`, and `PermissionDecision`.
-2. Treat normal file reads as low risk.
-3. Treat file writes as medium risk.
-4. Treat overwriting existing files, sensitive directories, `rm`, `sudo`, and
-   `chmod` as high risk.
-5. Make `Agent` or a future `ToolDispatcher` ask for confirmation before
-   high-risk actions.
+1. `read README.md` succeeds.
+2. `write demo.txt hello` succeeds.
+3. `read demo.txt` shows the written content.
+4. `write demo.txt overwrite` asks for confirmation because it overwrites.
+5. `shell pwd` succeeds.
+6. `shell rm -rf temp` asks for confirmation and can be denied.
 
-After that, add:
+Current cleanup work before adding larger features:
 
-- `ToolDispatcher` so `Agent` does not call concrete tools directly.
+- Move permission confirmation I/O out of `PermissionManager` and into TUI or a
+  small confirmation callback.
+- Decide whether dangerous shell commands should be blocked by
+  `PermissionManager`, `ShellTool`, or both. Avoid conflicting policy.
+- Move hard-coded permission rules into `config/permissions.json`.
+- Add focused tests or scripted demos for read/write/shell/permission behavior.
+- Update UML docs in `docs/uml` based on the current code, not imagined modules.
+
+After M4 is stable, add:
+
 - `Logger` and `HistoryStorage` so tasks can be reviewed and replayed.
-- Shell tool only after permission checks exist.
-- UML docs in `docs/uml` based on the current code, not imagined modules.
+- A small file edit tool, if the team needs edit operations beyond full writes.
+- Web search, skills, and MCP integration.
 
 ## Review Checklist
 
@@ -191,6 +226,8 @@ Then manually try the relevant TUI commands, for example:
 read README.md
 write output.txt hello
 read output.txt
+shell pwd
+shell rm -rf temp
 unknown
 exit
 ```

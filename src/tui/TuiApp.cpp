@@ -5,44 +5,36 @@
 
 #include "agent/Task.h"
 
-namespace devops::tui
-{
-    int TuiApp::Run()
-    {
-        PrintWelcome();
+namespace devops::tui {
+int TuiApp::Run() {
+    PrintWelcome();
 
-        std::string input;
+    std::string input;
 
-        while(1)
-        {
-            std::cout << "\nagent> ";
+    while (1) {
+        std::cout << "\nagent> ";
 
-            if(!std::getline(std::cin, input))
-            {
-                std::cout << "\nInput closed. Bye.\n";
-                break;
-            }
-            if(input.empty())
-            {
-                continue;
-            }
-            if(input == "exit" || input == "quit")
-            {
-                std::cout << "Bye.\n";
-                break;
-            }
-            if(input == "help")
-            {
-                PrintHelp();
-                continue;
-            }
-
+        if (!std::getline(std::cin, input)) {
+            std::cout << "\nInput closed. Bye.\n";
+            break;
+        }
+        if (input.empty()) {
+            continue;
+        }
+        if (input == "exit" || input == "quit") {
+            std::cout << "Bye.\n";
+            break;
+        }
+        if (input == "help") {
+            PrintHelp();
+            continue;
+        }
 
         auto task = agent_.CreateTask(input);
 
         std::cout << "\n[" << task.id << "] "
-                  << "status = " << agent::ToString(task.status)
-                  << ", input = \"" << task.input << "\"" << std::endl;
+                  << "status = " << agent::ToString(task.status) << ", input = \"" << task.input
+                  << "\"" << std::endl;
 
         // 执行任务
         std::cout << "-> Planning...\n";
@@ -61,15 +53,13 @@ namespace devops::tui
         }
     }
     return 0;
+}
 
-
-    }
-
- void TuiApp::PrintWelcome() const {
+void TuiApp::PrintWelcome() const {
     std::cout << "╔═════════════════════════════════════════╗\n";
     std::cout << "║         AI Coding Agent v0.2            ║\n";
     std::cout << "╠═════════════════════════════════════════╣\n";
-    std::cout << "║  Tools: read | write                    ║\n";
+    std::cout << "║  Tools: read | write | shell            ║\n";
     std::cout << "║  Type 'help' for usage info.            ║\n";
     std::cout << "╚═════════════════════════════════════════╝\n";
 }
@@ -81,13 +71,12 @@ void TuiApp::PrintHelp() const {
     std::cout << "\nTool commands:\n";
     std::cout << "  read <path>       Read a file\n";
     std::cout << "  write <path> <text>  Write text to a file\n";
+    std::cout << "  shell <command>   Execute a shell command\n";
+    std::cout << "  run <command>     Execute a shell command\n";
     std::cout << "\nExamples:\n";
     std::cout << "  read README.md\n";
     std::cout << "  write output.txt Hello, world!\n";
+    std::cout << "  shell pwd\n";
 }
 
-
-
-
-
-}   //namespace devops::tui
+}  // namespace devops::tui

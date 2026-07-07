@@ -4,11 +4,7 @@
 
 namespace devops::permission {
 
-enum class RiskLevel {
-    Low,
-    Medium,
-    High
-};
+enum class RiskLevel { Low, Medium, High };
 
 std::string ToString(RiskLevel level);
 

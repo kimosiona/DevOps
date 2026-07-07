@@ -23,9 +23,8 @@ struct ShellResult {
 };
 
 class ShellTool {
-public:
-    ShellResult Execute(const std::string& command,
-                        const ShellOptions& options = {}) const;
+   public:
+    ShellResult Execute(const std::string& command, const ShellOptions& options = {}) const;
 
     ShellResult Execute(const std::vector<std::string>& args,
                         const ShellOptions& options = {}) const;
@@ -34,9 +33,8 @@ public:
     static bool IsPathSafe(const std::string& path);
     static const std::vector<std::string>& GetDangerousPatterns();
 
-private:
-    ShellResult ExecuteImpl(const std::string& command,
-                            const ShellOptions& options) const;
+   private:
+    ShellResult ExecuteImpl(const std::string& command, const ShellOptions& options) const;
 };
 
 }  // namespace devops::tools

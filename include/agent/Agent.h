@@ -1,19 +1,22 @@
 #pragma once
 
 #include <string>
+
 #include "agent/Task.h"
 #include "context/ContextManager.h"
+#include "tools/ToolDispatcher.h"
 
 namespace devops::agent {
 
 class Agent {
-public:
+   public:
     Task CreateTask(const std::string& input);
     Task RunTask(Task task);
 
-private:
+   private:
     int next_task_id_ = 1;
     context::ContextManager context_;
+    tools::ToolDispatcher tool_dispatcher_;
 };
 
 }  // namespace devops::agent
