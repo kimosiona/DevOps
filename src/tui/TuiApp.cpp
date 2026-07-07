@@ -37,35 +37,61 @@ namespace devops::tui
                 continue;
             }
 
-            auto task = agent_.CreateTask(input);
 
-            std::cout << "[task] id = " << task.id << std::endl
-                    << "status = " << agent::ToString(task.status) << std::endl;
+        auto task = agent_.CreateTask(input);
 
-            task = agent_.RunTask(task);
+        std::cout << "\n[" << task.id << "] "
+                  << "status = " << agent::ToString(task.status)
+                  << ", input = \"" << task.input << "\"" << std::endl;
 
-            std::cout << "[task] id = " << task.id << std::endl
-                    << "status = " << agent::ToString(task.status) << std::endl;
+        // 执行任务
+        std::cout << "-> Planning...\n";
+        task = agent_.RunTask(task);
 
+        // 展示结果
+        std::cout << "[" << task.id << "] "
+                  << "status = " << agent::ToString(task.status) << std::endl;
+
+        if (task.status == agent::TaskStatus::Failed) {
+            std::cout << "Error: " << task.result << std::endl;
+        } else {
+            std::cout << "--- Output ---\n";
             std::cout << task.result << std::endl;
+            std::cout << "--- End ---" << std::endl;
         }
-        return 0;
+    }
+    return 0;
+
+
     }
 
-    void TuiApp::PrintWelcome() const
-    {
-        std::cout << "AI Coding Agent\n";
-        std::cout << "Type a programming task, or type 'help' / 'exit' or 'quit'.\n";
-    }
+ void TuiApp::PrintWelcome() const {
+    std::cout << "╔═════════════════════════════════════════╗\n";
+    std::cout << "║         AI Coding Agent v0.2            ║\n";
+    std::cout << "╠═════════════════════════════════════════╣\n";
+    std::cout << "║  Tools: read | write | shell | search   ║\n";
+    std::cout << "║  Type 'help' for usage info.            ║\n";
+    std::cout << "╚═════════════════════════════════════════╝\n";
+}
 
-    void TuiApp::PrintHelp()    const
-    {
-        std::cout << "Commands:\n";
-        std::cout << "  help    Show help\n";
-        std::cout << "  exit    Quit application\n";
-        std::cout << "\n";
-        std::cout << "Example:\n";
-        std::cout << "read README.md and summarize it\n";
-    }
+void TuiApp::PrintHelp() const {
+    std::cout << "\nCommands:\n";
+    std::cout << "  help              Show this help\n";
+    std::cout << "  exit / quit       Quit application\n";
+    std::cout << "\nTool commands:\n";
+    std::cout << "  read <path>       Read a file\n";
+    std::cout << "  write <path> <text>  Write text to a file\n";
+    std::cout << "  shell <command>   Execute a shell command\n";
+    std::cout << "  search <query>    Search the web (placeholder)\n";
+    std::cout << "\nExamples:\n";
+    std::cout << "  read README.md\n";
+    std::cout << "  write output.txt Hello, world!\n";
+    std::cout << "  shell ls -la\n";
+    std::cout << "  search how to sort in C++\n";
+}
+
+
+
+
 
 }   //namespace devops::tui
