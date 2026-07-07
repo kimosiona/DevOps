@@ -37,7 +37,7 @@ namespace devops::tui
                 continue;
             }
 
-            
+
         auto task = agent_.CreateTask(input);
 
         std::cout << "\n[" << task.id << "] "
@@ -66,12 +66,12 @@ namespace devops::tui
     }
 
  void TuiApp::PrintWelcome() const {
-    std::cout << "╔══════════════════════════════╗\n";
-    std::cout << "║    AI Coding Agent v0.2      ║\n";
-    std::cout << "╠══════════════════════════════╣\n";
+    std::cout << "╔═════════════════════════════════════════╗\n";
+    std::cout << "║         AI Coding Agent v0.2            ║\n";
+    std::cout << "╠═════════════════════════════════════════╣\n";
     std::cout << "║  Tools: read | write | shell | search   ║\n";
     std::cout << "║  Type 'help' for usage info.            ║\n";
-    std::cout << "╚══════════════════════════════╝\n";
+    std::cout << "╚═════════════════════════════════════════╝\n";
 }
 
 void TuiApp::PrintHelp() const {
