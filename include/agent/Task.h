@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace devops::agent {
 
@@ -8,6 +9,7 @@ enum class TaskStatus {
     Waiting,
     Planning,
     Running,
+    NeedPermission,     //waiting the user's perimission
     Done,
     Failed
 };
@@ -20,6 +22,8 @@ struct Task {
     std::string input;
     TaskStatus status = TaskStatus::Waiting;
     std::string result;
+    std::string error;
+    std::vector<std::string> steps; //store the steps into logs
 };
 
 }  // namespace devops::agent

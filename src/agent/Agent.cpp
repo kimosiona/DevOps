@@ -8,44 +8,29 @@
 
 namespace {
 
-std::string Trim(const std::string& value)
+std::string Trim(const std::string& text)
 {
-    std::size_t begin = 0;
-    while (begin < value.size() && std::isspace(static_cast<unsigned char>(value[begin]))) {
-        ++begin;
-    }
-
-    std::size_t end = value.size();
-    while (end > begin && std::isspace(static_cast<unsigned char>(value[end - 1]))) {
-        --end;
-    }
-
-    return value.substr(begin, end - begin);
+    const auto start = text.find_first_not_of(" \t\n\r");
+    if(start == std::string::npos)
+    {
+        return "";
+    } 
+    const auto end = text.find_last_not_of(" \t\n\r");
+    return text.substr(start, end - start + 1);
 }
 
 bool TryParseReadCommand(const std::string& input, std::string& path)
 {
-    const std::string command = "read";     //Upper character is not permitted
-    //if input's size < 4, return 
-    //and input.comare is comparing the first 4 characters with path, e.g. read
-    if (input.size() < command.size() || input.compare(0, command.size(), command) != 0) {
-        return false;
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "read ";
+
+    if(trimmed.rfind(prefix, 0) != 0)
+    {
+        return false;      
     }
 
-    //when input is "read" only, return true
-    if (input.size() == command.size()) {
-        
-        path.clear();
-        return true;
-    }
-
-    if (!std::isspace(static_cast<unsigned char>(input[command.size()]))) {
-        //if the 4th char isn't space return(reade, readw, e.g.)
-        return false;
-    }
-
-    path = Trim(input.substr(command.size()));
-    return true;
+    path = Trim(trimmed.substr(prefix.size()));
+    return !path.empty();
 }
 
 }  // namespace
@@ -65,6 +50,8 @@ std::string ToString(TaskStatus status)
         return "done";
     case TaskStatus::Failed:
         return "failed";
+    case TaskStatus::NeedPermission:
+        return "needPermission";
     }
 
     return "unknown";
@@ -76,39 +63,60 @@ Task Agent::CreateTask(const std::string& input)
     task.id = "task-" + std::to_string(next_task_id_++);
     task.input = input;
     task.status = TaskStatus::Waiting;
+    task.steps.push_back("Task created");
+
+    context_.AddUserInput(input);
     return task;
 }
 
 Task Agent::RunTask(Task task)
 {
-    task.status = TaskStatus::Running;
+    task.status = TaskStatus::Planning;
+    task.steps.push_back("Planning task");
 
-    std::ostringstream output;
-    std::string read_path;
-    
-    if (TryParseReadCommand(task.input, read_path)) {
-        tools::FileReadTool file_read_tool;
-        const auto result = file_read_tool.Read(read_path);
+    const std::string input = Trim(task.input);
 
-        if (!result.success) {
-            task.status = TaskStatus::Failed;
-            task.result = "FileReadTool failed: " + result.error;
-            return task;
-        }
-
-        output << "FileReadTool read: " << read_path << "\n\n";
-        output << result.content;
-
-        task.result = output.str();
-        task.status = TaskStatus::Done;
+    if(task.input.empty())
+    {
+        task.status = TaskStatus::Failed;
+        task.error = "Input is empty";
+        context_.AddAgentOutput(task.error);
         return task;
     }
 
-    output << "Received task: " << task.input << "\n";
-    output << "No matching tool yet. Try: read README.md";
+    task.status = TaskStatus::Running;
+    task.steps.push_back("Running task");
 
-    task.result = output.str();
-    task.status = TaskStatus::Done;
+    if(input == "help")
+    {
+        task.result = "Commands: help, read <file>, exit";
+        task.status = TaskStatus::Done;
+    }
+    else 
+    {
+        std::string path;
+        if (TryParseReadCommand(input, path)) 
+        {
+            task.result = "Read command recognized: " + path +
+                          "\nWaiting for ToolDispatcher implementation.";
+            task.status = TaskStatus::Done;
+        } 
+        else 
+        {
+            task.status = TaskStatus::Failed;
+            task.error = "Unknown command: " + input;
+        }
+    }
+
+    if(task.status == TaskStatus::Done)
+    {
+        context_.AddAgentOutput(task.result);
+    }
+    else
+    {
+        context_.AddAgentOutput(task.error);
+    }
+
     return task;
 }
 
