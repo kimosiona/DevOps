@@ -6,5 +6,16 @@
     "${workspaceFolder}/include",
     "${workspaceFolder}/src"
   ],
-  "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json"
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+  "C_Cpp.clang_format_style": "file",
+  "C_Cpp.clang_format_path": "/Library/Developer/CommandLineTools/usr/bin/clang-format",
+  "clang-format.executable": "/Library/Developer/CommandLineTools/usr/bin/clang-format",
+  "clang-format.style": "file",
+  "editor.formatOnSave": true,
+  "[c]": {
+    "editor.defaultFormatter": "xaver.clang-format"
+  },
+  "[cpp]": {
+    "editor.defaultFormatter": "xaver.clang-format"
+  }
 }
