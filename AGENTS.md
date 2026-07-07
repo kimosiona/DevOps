@@ -1,60 +1,199 @@
 # AGENTS.md
 
-## Project Overview
+This file is the project handoff note for Codex and human contributors. Read it
+before making changes in this repository.
 
-本项目选题为“AI 编程智能体”。目标是开发一个 C++ 终端文本交互界面
-（TUI）应用，能够理解用户输入的编程任务，支持多轮对话、上下文管理、
-工具调用、执行过程展示，并完成本地开发场景中的常见辅助工作。
+## Project Identity
 
-## Required Capabilities
+This repository is a Wuhan University summer DevOps practice project named
+`AI Coding Agent`.
 
-- 任务输入与上下文管理。
-- 多轮对话与任务状态跟踪。
-- 本地文件读取、写入和编辑。
-- Shell 命令执行与结果回显。
-- Web 搜索与检索结果整理。
-- Skill 注册、调用与结果管理。
-- MCP 服务接入与调用。
-- 执行日志记录与历史回放。
-- 危险操作提示与权限控制。
-- TUI 展示任务过程、工具输出和最终结果。
+The product direction is fixed unless the user explicitly changes it:
 
-## Tech Stack
+- Build a C++17 terminal TUI application.
+- The app acts as an AI programming agent for local development tasks.
+- Do not reinterpret this project as a React, FastAPI, web backend, or generic
+  CRUD application.
 
-- Language: C++17 or later.
-- Build: CMake.
-- Interface: TUI terminal text interface.
-- Storage: JSON first; SQLite can be introduced when query/history needs grow.
-- Tooling: file I/O, process management, shell command execution, HTTP requests,
-  and plugin-style tool dispatch.
-- Version control: Git.
-- CI/CD: Jenkins for automated build and tests; Ansible for deployment.
-- Code quality: SonarQube static analysis.
+The project should demonstrate an agent-style workflow:
 
-## Directory Rules
+1. A user enters a programming task in the TUI.
+2. `TuiApp` sends the input to `Agent`.
+3. `Agent` creates and runs a `Task`.
+4. Tools such as file read/write are selected and executed.
+5. The TUI shows status, output, or errors.
+6. Later stages add permissions, logging, history replay, shell tools, web
+   search, skills, and MCP.
 
-- `src/`: C++ implementation files.
-- `include/`: public and internal headers.
-- `src/tui` and `include/tui`: terminal UI rendering and interaction.
-- `src/agent` and `include/agent`: task planning, state tracking, dialogue flow.
-- `src/context` and `include/context`: conversation and workspace context.
-- `src/tools` and `include/tools`: local tools such as file, shell, and web tools.
-- `src/skills` and `include/skills`: skill registration and dispatch.
-- `src/storage` and `include/storage`: JSON or SQLite persistence.
-- `src/logging` and `include/logging`: execution logs and history replay.
-- `src/permission` and `include/permission`: dangerous operation checks.
-- `config/`: sample JSON configuration files.
-- `docs/`: requirements, design, API, DevOps, and milestone documents.
-- `scripts/`: local helper scripts for build, test, lint, and run.
-- `deploy/`: Jenkins and Ansible deployment files.
+## Current Implementation Baseline
 
-## Development Rules
+The current practical baseline is:
 
-- Keep changes small and tied to one feature or document at a time.
-- Do not introduce a web frontend/backend stack unless the project topic changes.
-- Do not hard-code API keys, tokens, or private endpoints.
-- Read secrets from environment variables or ignored local config files.
-- Add or update basic tests when adding behavior.
-- Update `CMakeLists.txt` whenever new C++ source files are added.
-- Before committing, run the local build and test scripts when available.
-- Ask before performing destructive file operations or shell commands.
+- `TuiApp` provides the interactive loop.
+- `Agent` creates tasks and parses simple commands.
+- `Task` stores task id, input, status, result, error, and steps.
+- `ContextManager` stores user and agent messages.
+- `FileReadTool` reads regular files.
+- `FileWriteTool` writes or appends file content.
+- `CMakeLists.txt` must include every new `.cpp` file that should be compiled.
+- `.clang-format` exists and is based on Google style.
+
+Expected working demo commands:
+
+```text
+read README.md
+write output.txt hello
+read output.txt
+exit
+```
+
+Before claiming a feature is done, build and run a small interactive check.
+
+## Important First Checks
+
+Always check the current branch and local changes first:
+
+```bash
+git status --short --branch
+```
+
+The user may switch branches between conversations. Do not assume the previous
+branch is still active.
+
+Do not overwrite uncommitted changes from other contributors. If unrelated files
+are dirty, leave them alone.
+
+## Build And Run
+
+Use these commands from the repository root:
+
+```bash
+cmake -S . -B build
+cmake --build build
+./build/devops_app
+```
+
+Helper scripts may also be used:
+
+```bash
+./scripts/build.sh
+./scripts/run.sh
+./scripts/test.sh
+```
+
+## Formatting
+
+The project uses clang-format with a Google-based style:
+
+```bash
+./scripts/format.sh
+```
+
+Check formatting without changing files:
+
+```bash
+./scripts/format.sh --check
+```
+
+VS Code is configured to format C/C++ files on save. The recommended extensions
+are listed in `.vscode/extensions.json`.
+
+If the team wants a pure formatting commit, run `./scripts/format.sh` in a
+separate commit so formatting does not hide behavioral changes.
+
+## Directory Responsibilities
+
+- `src/main.cpp`: application entry point.
+- `include/tui`, `src/tui`: terminal UI loop and user-facing output.
+- `include/agent`, `src/agent`: task creation, command parsing, task state
+  transitions, and high-level orchestration.
+- `include/context`, `src/context`: conversation and local context memory.
+- `include/tools`, `src/tools`: concrete tools such as file read/write, shell,
+  web search, and later tool dispatch.
+- `include/permission`, `src/permission`: risk evaluation and user confirmation
+  for dangerous operations.
+- `include/logging`, `src/logging`: execution events and logs.
+- `include/storage`, `src/storage`: history persistence and replay.
+- `include/skills`, `src/skills`: skill registration and execution.
+- `include/mcp`, `src/mcp`: MCP client integration.
+- `config`: JSON configuration examples.
+- `docs`: requirements, design, UML, API, DevOps, milestones, and Git workflow.
+- `scripts`: local build, run, test, lint, and format helpers.
+- `deploy`: Jenkins and Ansible files.
+
+## Collaboration Boundaries
+
+Keep work split by area to avoid conflicts:
+
+- TUI and agent flow: `include/tui`, `src/tui`, `include/agent`, `src/agent`,
+  `include/context`, `src/context`.
+- Tools and permissions: `include/tools`, `src/tools`, `include/permission`,
+  `src/permission`.
+- Logs and history: `include/logging`, `src/logging`, `include/storage`,
+  `src/storage`.
+- DevOps and CI: `.gitlab-ci.yml`, `deploy`, `scripts`, `docs/devops.md`.
+
+Only one person should edit `CMakeLists.txt` during a merge-heavy task.
+
+## Coding Rules
+
+- Use C++17.
+- Keep interfaces small and easy to explain.
+- Prefer simple standard-library code first.
+- Add source files to `CMakeLists.txt` when they should be built.
+- Use `TaskStatus` consistently:
+  - `Waiting`: task created but not started.
+  - `Planning`: agent is analyzing the input.
+  - `Running`: a tool or action is executing.
+  - `NeedPermission`: dangerous action needs confirmation.
+  - `Done`: task completed successfully.
+  - `Failed`: task failed and `task.error` should explain why.
+- Put successful output in `task.result`.
+- Put failure details in `task.error`.
+- Keep user-facing command output clear enough for a demo.
+- Do not hard-code secrets, API keys, tokens, or private endpoints.
+
+## Next Recommended Work
+
+The next best feature is `PermissionManager`.
+
+Minimum useful scope:
+
+1. Define `RiskLevel`, `PermissionRequest`, and `PermissionDecision`.
+2. Treat normal file reads as low risk.
+3. Treat file writes as medium risk.
+4. Treat overwriting existing files, sensitive directories, `rm`, `sudo`, and
+   `chmod` as high risk.
+5. Make `Agent` or a future `ToolDispatcher` ask for confirmation before
+   high-risk actions.
+
+After that, add:
+
+- `ToolDispatcher` so `Agent` does not call concrete tools directly.
+- `Logger` and `HistoryStorage` so tasks can be reviewed and replayed.
+- Shell tool only after permission checks exist.
+- UML docs in `docs/uml` based on the current code, not imagined modules.
+
+## Review Checklist
+
+Before saying work is finished:
+
+```bash
+git status --short --branch
+cmake -S . -B build
+cmake --build build
+./scripts/format.sh --check
+```
+
+Then manually try the relevant TUI commands, for example:
+
+```text
+read README.md
+write output.txt hello
+read output.txt
+unknown
+exit
+```
+
+If formatting check fails because existing files are not yet formatted, say that
+clearly instead of mixing formatting changes into feature work.
