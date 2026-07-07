@@ -17,7 +17,7 @@ namespace devops::tui
         {
             std::cout << "\nagent> ";
 
-            if(std::getline(std::cin, input))
+            if(!std::getline(std::cin, input))
             {
                 std::cout << "\nInput closed. Bye.\n";
                 break;
@@ -39,7 +39,12 @@ namespace devops::tui
 
             auto task = agent_.CreateTask(input);
 
-            std::cout << "[task] id = " << task.id
+            std::cout << "[task] id = " << task.id << std::endl
+                    << "status = " << agent::ToString(task.status) << std::endl;
+
+            task = agent_.RunTask(task);
+
+            std::cout << "[task] id = " << task.id << std::endl
                     << "status = " << agent::ToString(task.status) << std::endl;
 
             std::cout << task.result << std::endl;

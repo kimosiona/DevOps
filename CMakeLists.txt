@@ -10,6 +10,7 @@ add_executable(devops_app
     src/main.cpp
     src/agent/Agent.cpp
     src/tui/TuiApp.cpp
+    src/tools/FileReadTool.cpp
 )
 
 target_include_directories(devops_app
