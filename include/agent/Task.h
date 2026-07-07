@@ -9,21 +9,21 @@ enum class TaskStatus {
     Waiting,
     Planning,
     Running,
-    NeedPermission,     //waiting the user's perimission
+    NeedPermission,  // waiting the user's perimission
     Done,
     Failed
 };
 
 std::string ToString(TaskStatus status);
 
-//defination of a task, including id, input, status and result
+// defination of a task, including id, input, status and result
 struct Task {
     std::string id;
     std::string input;
     TaskStatus status = TaskStatus::Waiting;
     std::string result;
     std::string error;
-    std::vector<std::string> steps; //store the steps into logs
+    std::vector<std::string> steps;  // store the steps into logs
 };
 
 }  // namespace devops::agent

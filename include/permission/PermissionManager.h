@@ -15,16 +15,14 @@ struct ConfirmResult {
 };
 
 class PermissionManager {
-public:
-    PermissionRequest EvaluateRisk(const std::string& action,
-                                   const std::string& target) const;
+   public:
+    PermissionRequest EvaluateRisk(const std::string& action, const std::string& target) const;
 
     PermissionDecision RequestConfirmation(const PermissionRequest& request) const;
 
-    ConfirmResult ConfirmAction(const std::string& action,
-                                const std::string& target) const;
+    ConfirmResult ConfirmAction(const std::string& action, const std::string& target) const;
 
-private:
+   private:
     bool IsSensitivePath(const std::string& target) const;
     bool FileExists(const std::string& path) const;
 };

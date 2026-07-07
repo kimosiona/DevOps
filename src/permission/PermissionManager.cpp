@@ -12,10 +12,23 @@ namespace fs = std::filesystem;
 namespace devops::permission {
 
 static const std::vector<std::string> kSensitivePrefixes = {
-    "/etc", "/sys", "/proc", "/boot",
-    "C:\\Windows", "C:\\WINDOWS", "c:\\windows",
-    "C:\\Program Files", "c:\\program files",
-    "C:\\Program Files (x86)", "c:\\program files (x86)",
+    "/etc",
+    "/sys",
+    "/proc",
+    "/boot",
+    "C:\\Windows",
+    "C:\\WINDOWS",
+    "c:\\windows",
+    "C:\\Program Files",
+    "c:\\program files",
+    "C:\\Program Files (x86)",
+    "c:\\program files (x86)",
+};
+
+static const std::vector<std::string> kDangerousCommandPatterns = {
+    "rm -rf", "rm -fr", "rm -r",    "rm -f",  "sudo ",    "chmod ",  "chown ",
+    "mkfs",   "dd if=", "shutdown", "reboot", "diskpart", "format ", "del /f",
+    "del /s", "rd /s",  "rd /q",    "> /dev", ">\\\\.\\",
 };
 
 namespace {
@@ -52,8 +65,18 @@ bool PermissionManager::FileExists(const std::string& path) const {
     return fs::exists(path, ec) && fs::is_regular_file(path, ec);
 }
 
+bool IsDangerousCommand(const std::string& command) {
+    const std::string lower_command = ToLower(command);
+    for (const auto& pattern : kDangerousCommandPatterns) {
+        if (lower_command.find(ToLower(pattern)) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
 PermissionRequest PermissionManager::EvaluateRisk(const std::string& action,
-                                                   const std::string& target) const {
+                                                  const std::string& target) const {
     PermissionRequest request;
     request.action = action;
     request.target = target;
@@ -74,7 +97,7 @@ PermissionRequest PermissionManager::EvaluateRisk(const std::string& action,
             request.risk_level = RiskLevel::High;
             request.reason = "Writing to a sensitive system path may damage the system.";
         } else if (FileExists(target)) {
-            request.risk_level = RiskLevel::Medium;
+            request.risk_level = RiskLevel::High;
             request.reason = "File already exists and will be overwritten.";
         } else {
             request.risk_level = RiskLevel::Medium;
@@ -90,7 +113,10 @@ PermissionRequest PermissionManager::EvaluateRisk(const std::string& action,
     }
 
     if (action == "shell_exec") {
-        if (IsSensitivePath(target)) {
+        if (IsDangerousCommand(target)) {
+            request.risk_level = RiskLevel::High;
+            request.reason = "Shell command matches a dangerous command pattern.";
+        } else if (IsSensitivePath(target)) {
             request.risk_level = RiskLevel::High;
             request.reason = "Shell command may affect sensitive system paths.";
         } else {
@@ -105,13 +131,12 @@ PermissionRequest PermissionManager::EvaluateRisk(const std::string& action,
     return request;
 }
 
-PermissionDecision PermissionManager::RequestConfirmation(
-    const PermissionRequest& request) const {
+PermissionDecision PermissionManager::RequestConfirmation(const PermissionRequest& request) const {
     PermissionDecision decision;
 
-    if (request.risk_level == RiskLevel::Low) {
+    if (request.risk_level == RiskLevel::Low || request.risk_level == RiskLevel::Medium) {
         decision.allowed = true;
-        decision.message = "Low risk, auto-approved.";
+        decision.message = ToString(request.risk_level) + " risk, auto-approved.";
         return decision;
     }
 
@@ -137,8 +162,8 @@ PermissionDecision PermissionManager::RequestConfirmation(
             decision.message = "User approved.";
             return decision;
         }
-        if (response.empty() || response == "n" || response == "N" ||
-            response == "no" || response == "No") {
+        if (response.empty() || response == "n" || response == "N" || response == "no" ||
+            response == "No") {
             decision.allowed = false;
             decision.message = "User denied.";
             return decision;
@@ -148,7 +173,7 @@ PermissionDecision PermissionManager::RequestConfirmation(
 }
 
 ConfirmResult PermissionManager::ConfirmAction(const std::string& action,
-                                                const std::string& target) const {
+                                               const std::string& target) const {
     ConfirmResult result;
     auto request = EvaluateRisk(action, target);
     auto decision = RequestConfirmation(request);

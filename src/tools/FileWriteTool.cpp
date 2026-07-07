@@ -5,9 +5,7 @@
 
 namespace devops::tools {
 
-FileWriteResult FileWriteTool::Write(const std::string& path,
-                                     const std::string& content) const
-{
+FileWriteResult FileWriteTool::Write(const std::string& path, const std::string& content) const {
     FileWriteResult result;
 
     if (path.empty()) {
@@ -43,9 +41,7 @@ FileWriteResult FileWriteTool::Write(const std::string& path,
     return result;
 }
 
-FileWriteResult FileWriteTool::Append(const std::string& path,
-                                      const std::string& content) const
-{
+FileWriteResult FileWriteTool::Append(const std::string& path, const std::string& content) const {
     FileWriteResult result;
 
     if (path.empty()) {

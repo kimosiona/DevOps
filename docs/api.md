@@ -8,7 +8,7 @@
 Task
 - id: string
 - input: string
-- status: waiting | planning | running | done | failed
+- status: waiting | planning | running | needPermission | done | failed
 - created_at: string
 - updated_at: string
 ```
@@ -32,6 +32,15 @@ ToolResult
 - output: string
 - error: string
 - metadata: object
+```
+
+## ToolDispatcher
+
+```text
+ToolDispatcher
+- execute(input) -> ToolResult
+- supports: read <path>, write <path> <text>, shell <command>, run <command>
+- calls PermissionManager before executing concrete tools
 ```
 
 ## Skill
@@ -69,6 +78,12 @@ PermissionDecision
 - allowed: bool
 - message: string
 ```
+
+当前策略：
+
+- low / medium: 自动通过。
+- high: 需要用户确认。
+- 覆盖已有文件、敏感路径写入、危险 shell 命令按 high 处理。
 
 ## Log Event
 

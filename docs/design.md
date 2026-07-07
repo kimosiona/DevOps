@@ -7,9 +7,9 @@
 1. TUI 接收用户输入。
 2. Agent 创建或更新任务状态。
 3. Context 模块提供对话、文件和工作区上下文。
-4. Agent 根据任务选择 Tool、Skill 或 MCP 调用。
-5. Permission 模块检查危险操作。
-6. Tool 或 Skill 执行具体动作。
+4. Agent 将工具类命令交给 ToolDispatcher。
+5. ToolDispatcher 调用 Permission 模块检查危险操作。
+6. 通过权限检查后，Tool 或 Skill 执行具体动作。
 7. Logging 模块记录过程。
 8. Storage 模块持久化上下文和历史。
 9. TUI 展示过程输出和最终结果。
@@ -57,7 +57,6 @@
 
 - FileReadTool。
 - FileWriteTool。
-- FileEditTool。
 - ShellTool。
 - WebSearchTool。
 
@@ -127,6 +126,7 @@ User Input
   -> TUI
   -> Agent
   -> Context
+  -> ToolDispatcher
   -> Permission
   -> Tool / Skill / MCP
   -> Logging

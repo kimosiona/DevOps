@@ -2,8 +2,8 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cctype>
+#include <chrono>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -24,23 +24,18 @@ namespace devops::tools {
 namespace {
 
 const std::vector<std::string> kDangerousPatterns = {
-    "rm -rf",     "rm -fr",   "rm -r",      "rm -f",      "sudo ",
-    "chmod ",     "chown ",   "mkfs",       "dd if=",     "shutdown",
-    "reboot",     "diskpart", "format ",    "del /f",     "del /s",
-    "rd /s",      "rd /q",    "powershell", "cmd /c",     "> /dev",
-    ">\\\\.\\",
+    "rm -rf", "rm -fr", "rm -r",    "rm -f",      "sudo ",    "chmod ",  "chown ",
+    "mkfs",   "dd if=", "shutdown", "reboot",     "diskpart", "format ", "del /f",
+    "del /s", "rd /s",  "rd /q",    "powershell", "cmd /c",   "> /dev",  ">\\\\.\\",
 };
 
-std::string ToLower(std::string value)
-{
-    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
+std::string ToLower(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return value;
 }
 
-std::string Trim(const std::string& value)
-{
+std::string Trim(const std::string& value) {
     const auto begin = value.find_first_not_of(" \t\n\r\f\v");
     if (begin == std::string::npos) {
         return "";
@@ -50,13 +45,11 @@ std::string Trim(const std::string& value)
     return value.substr(begin, end - begin + 1);
 }
 
-bool ContainsPattern(const std::string& text, const std::string& pattern)
-{
+bool ContainsPattern(const std::string& text, const std::string& pattern) {
     return ToLower(text).find(ToLower(pattern)) != std::string::npos;
 }
 
-std::string QuoteArgument(const std::string& arg)
-{
+std::string QuoteArgument(const std::string& arg) {
     if (arg.empty()) {
         return "\"\"";
     }
@@ -78,14 +71,12 @@ std::string QuoteArgument(const std::string& arg)
 
 #ifdef _WIN32
 
-std::string ReadPipe(HANDLE pipe)
-{
+std::string ReadPipe(HANDLE pipe) {
     std::string output;
     std::array<char, 4096> buffer{};
     DWORD bytes_read = 0;
 
-    while (ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()),
-                    &bytes_read, nullptr) &&
+    while (ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()), &bytes_read, nullptr) &&
            bytes_read > 0) {
         output.append(buffer.data(), bytes_read);
     }
@@ -95,16 +86,14 @@ std::string ReadPipe(HANDLE pipe)
 
 #else
 
-void SetNonBlocking(int fd)
-{
+void SetNonBlocking(int fd) {
     const int flags = fcntl(fd, F_GETFL, 0);
     if (flags != -1) {
         fcntl(fd, F_SETFL, flags | O_NONBLOCK);
     }
 }
 
-void DrainPipe(int fd, std::string& output)
-{
+void DrainPipe(int fd, std::string& output) {
     std::array<char, 4096> buffer{};
 
     while (true) {
@@ -121,8 +110,7 @@ void DrainPipe(int fd, std::string& output)
 
 }  // namespace
 
-bool ShellTool::IsDangerous(const std::string& command)
-{
+bool ShellTool::IsDangerous(const std::string& command) {
     for (const auto& pattern : kDangerousPatterns) {
         if (ContainsPattern(command, pattern)) {
             return true;
@@ -131,22 +119,18 @@ bool ShellTool::IsDangerous(const std::string& command)
     return false;
 }
 
-bool ShellTool::IsPathSafe(const std::string& path)
-{
+bool ShellTool::IsPathSafe(const std::string& path) {
     if (path.empty()) {
         return true;
     }
     return path.find("..") == std::string::npos;
 }
 
-const std::vector<std::string>& ShellTool::GetDangerousPatterns()
-{
+const std::vector<std::string>& ShellTool::GetDangerousPatterns() {
     return kDangerousPatterns;
 }
 
-ShellResult ShellTool::Execute(const std::string& command,
-                               const ShellOptions& options) const
-{
+ShellResult ShellTool::Execute(const std::string& command, const ShellOptions& options) const {
     ShellResult result;
     const std::string trimmed_command = Trim(command);
 
@@ -164,8 +148,7 @@ ShellResult ShellTool::Execute(const std::string& command,
 }
 
 ShellResult ShellTool::Execute(const std::vector<std::string>& args,
-                               const ShellOptions& options) const
-{
+                               const ShellOptions& options) const {
     if (args.empty()) {
         ShellResult result;
         result.error = "Empty command arguments";
@@ -185,9 +168,7 @@ ShellResult ShellTool::Execute(const std::vector<std::string>& args,
 
 #ifdef _WIN32
 
-ShellResult ShellTool::ExecuteImpl(const std::string& command,
-                                   const ShellOptions& options) const
-{
+ShellResult ShellTool::ExecuteImpl(const std::string& command, const ShellOptions& options) const {
     ShellResult result;
     const auto start_time = std::chrono::steady_clock::now();
 
@@ -229,9 +210,9 @@ ShellResult ShellTool::ExecuteImpl(const std::string& command,
     startup_info.hStdError = options.redirectStderr ? stdout_write : stderr_write;
     startup_info.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
 
-    const BOOL created = CreateProcessA(
-        nullptr, command_line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-        nullptr, working_directory.c_str(), &startup_info, &process_info);
+    const BOOL created =
+        CreateProcessA(nullptr, command_line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+                       nullptr, working_directory.c_str(), &startup_info, &process_info);
 
     CloseHandle(stdout_write);
     if (!options.redirectStderr) {
@@ -248,14 +229,12 @@ ShellResult ShellTool::ExecuteImpl(const std::string& command,
     }
 
     const DWORD wait_result =
-        WaitForSingleObject(process_info.hProcess,
-                            static_cast<DWORD>(options.timeout.count()));
+        WaitForSingleObject(process_info.hProcess, static_cast<DWORD>(options.timeout.count()));
 
     if (wait_result == WAIT_TIMEOUT) {
         TerminateProcess(process_info.hProcess, 1);
         WaitForSingleObject(process_info.hProcess, INFINITE);
-        result.error =
-            "Command timed out after " + std::to_string(options.timeout.count()) + "ms";
+        result.error = "Command timed out after " + std::to_string(options.timeout.count()) + "ms";
         result.exitCode = -1;
     } else if (wait_result == WAIT_OBJECT_0) {
         DWORD exit_code = 0;
@@ -280,16 +259,13 @@ ShellResult ShellTool::ExecuteImpl(const std::string& command,
     CloseHandle(process_info.hThread);
 
     const auto end_time = std::chrono::steady_clock::now();
-    result.duration =
-        std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time);
+    result.duration = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time);
     return result;
 }
 
 #else
 
-ShellResult ShellTool::ExecuteImpl(const std::string& command,
-                                   const ShellOptions& options) const
-{
+ShellResult ShellTool::ExecuteImpl(const std::string& command, const ShellOptions& options) const {
     ShellResult result;
     const auto start_time = std::chrono::steady_clock::now();
 
@@ -328,8 +304,7 @@ ShellResult ShellTool::ExecuteImpl(const std::string& command,
         close(stdout_pipe[1]);
         close(stderr_pipe[1]);
 
-        if (!options.workingDirectory.empty() &&
-            chdir(options.workingDirectory.c_str()) != 0) {
+        if (!options.workingDirectory.empty() && chdir(options.workingDirectory.c_str()) != 0) {
             _exit(127);
         }
 
@@ -386,8 +361,7 @@ ShellResult ShellTool::ExecuteImpl(const std::string& command,
     close(stderr_pipe[0]);
 
     if (timed_out) {
-        result.error =
-            "Command timed out after " + std::to_string(options.timeout.count()) + "ms";
+        result.error = "Command timed out after " + std::to_string(options.timeout.count()) + "ms";
         result.exitCode = -1;
     } else if (WIFEXITED(status)) {
         result.exitCode = WEXITSTATUS(status);
@@ -401,8 +375,7 @@ ShellResult ShellTool::ExecuteImpl(const std::string& command,
     }
 
     const auto end_time = std::chrono::steady_clock::now();
-    result.duration =
-        std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time);
+    result.duration = std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time);
     return result;
 }
 

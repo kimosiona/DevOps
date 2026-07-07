@@ -6,8 +6,7 @@
 
 namespace devops::tools {
 
-FileReadResult FileReadTool::Read(const std::string& path) const
-{
+FileReadResult FileReadTool::Read(const std::string& path) const {
     FileReadResult result;
 
     if (path.empty()) {
