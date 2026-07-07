@@ -1,8 +1,8 @@
 #pragma once
 
 #include <string>
-
-#include "Task.h"
+#include "agent/Task.h"
+#include "context/ContextManager.h"
 
 namespace devops::agent {
 
@@ -13,6 +13,10 @@ public:
 
 private:
     int next_task_id_ = 1;
+    context::ContextManager context_;
+
+    bool IsReadCommnad(const std::string & input)   const;
+    std::string ExtractReadPath(const std::string & input)  const;
 };
 
 }  // namespace devops::agent
