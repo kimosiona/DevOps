@@ -9,8 +9,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 add_executable(devops_app
     src/main.cpp
     src/agent/Agent.cpp
+    src/context/ContextManager.cpp
     src/tui/TuiApp.cpp
     src/tools/FileReadTool.cpp
+    src/tools/FileWriteTool.cpp
 )
 
 target_include_directories(devops_app
