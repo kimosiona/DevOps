@@ -11,19 +11,11 @@ namespace fs = std::filesystem;
 
 namespace devops::permission {
 
-// 敏感目录前缀列表
 static const std::vector<std::string> kSensitivePrefixes = {
     "/etc", "/sys", "/proc", "/boot",
     "C:\\Windows", "C:\\WINDOWS", "c:\\windows",
     "C:\\Program Files", "c:\\program files",
     "C:\\Program Files (x86)", "c:\\program files (x86)",
-};
-
-// 危险命令关键字
-static const std::vector<std::string> kDangerousKeywords = {
-    "rm", "sudo", "chmod", "chown", "mkfs", "dd",
-    ":(){ :|:& };:",  // fork bomb
-    "> /dev/sda", "format",
 };
 
 namespace {
@@ -48,19 +40,7 @@ std::string Trim(const std::string& text) {
 bool PermissionManager::IsSensitivePath(const std::string& target) const {
     std::string lower = ToLower(target);
     for (const auto& prefix : kSensitivePrefixes) {
-        std::string lowerPrefix = ToLower(prefix);
-        if (lower.rfind(lowerPrefix, 0) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool PermissionManager::IsDangerousCommand(const std::string& target) const {
-    std::string lower = ToLower(target);
-    for (const auto& keyword : kDangerousKeywords) {
-        std::string lowerKeyword = ToLower(keyword);
-        if (lower.find(lowerKeyword) != std::string::npos) {
+        if (lower.rfind(ToLower(prefix), 0) == 0) {
             return true;
         }
     }
@@ -78,18 +58,21 @@ PermissionRequest PermissionManager::EvaluateRisk(const std::string& action,
     request.action = action;
     request.target = target;
 
-    // file_read: 低风险
     if (action == "file_read") {
-        request.risk_level = RiskLevel::Low;
-        request.reason = "Reading a file is safe.";
+        if (IsSensitivePath(target)) {
+            request.risk_level = RiskLevel::Medium;
+            request.reason = "Reading from a sensitive system path.";
+        } else {
+            request.risk_level = RiskLevel::Low;
+            request.reason = "Reading a file is safe.";
+        }
         return request;
     }
 
-    // file_write: 需要判断是否覆盖重要文件
     if (action == "file_write") {
         if (IsSensitivePath(target)) {
             request.risk_level = RiskLevel::High;
-            request.reason = "Writing to a sensitive path may damage the system.";
+            request.reason = "Writing to a sensitive system path may damage the system.";
         } else if (FileExists(target)) {
             request.risk_level = RiskLevel::Medium;
             request.reason = "File already exists and will be overwritten.";
@@ -100,19 +83,14 @@ PermissionRequest PermissionManager::EvaluateRisk(const std::string& action,
         return request;
     }
 
-    // file_delete: 高风险
     if (action == "file_delete") {
         request.risk_level = RiskLevel::High;
         request.reason = "Deleting a file is irreversible.";
         return request;
     }
 
-    // shell_exec: 检查是否包含危险命令
     if (action == "shell_exec") {
-        if (IsDangerousCommand(target)) {
-            request.risk_level = RiskLevel::High;
-            request.reason = "Shell command contains dangerous keywords (rm, sudo, chmod, etc.).";
-        } else if (IsSensitivePath(target)) {
+        if (IsSensitivePath(target)) {
             request.risk_level = RiskLevel::High;
             request.reason = "Shell command may affect sensitive system paths.";
         } else {
@@ -122,7 +100,6 @@ PermissionRequest PermissionManager::EvaluateRisk(const std::string& action,
         return request;
     }
 
-    // 未知动作: 默认高风险
     request.risk_level = RiskLevel::High;
     request.reason = "Unknown action, treating as high risk by default.";
     return request;
@@ -132,14 +109,12 @@ PermissionDecision PermissionManager::RequestConfirmation(
     const PermissionRequest& request) const {
     PermissionDecision decision;
 
-    // 低风险自动放行
     if (request.risk_level == RiskLevel::Low) {
         decision.allowed = true;
         decision.message = "Low risk, auto-approved.";
         return decision;
     }
 
-    // 中高风险需要用户确认
     std::cout << "\n=== Permission Required ===" << std::endl;
     std::cout << "Action:     " << request.action << std::endl;
     std::cout << "Target:     " << request.target << std::endl;
@@ -170,6 +145,18 @@ PermissionDecision PermissionManager::RequestConfirmation(
         }
         std::cout << "Please answer 'y' or 'n'." << std::endl;
     }
+}
+
+ConfirmResult PermissionManager::ConfirmAction(const std::string& action,
+                                                const std::string& target) const {
+    ConfirmResult result;
+    auto request = EvaluateRisk(action, target);
+    auto decision = RequestConfirmation(request);
+
+    result.allowed = decision.allowed;
+    result.message = decision.message;
+    result.risk_level = request.risk_level;
+    return result;
 }
 
 }  // namespace devops::permission

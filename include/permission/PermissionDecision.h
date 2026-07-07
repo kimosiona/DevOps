@@ -5,8 +5,8 @@
 namespace devops::permission {
 
 struct PermissionDecision {
-    bool allowed;           // 是否允许执行
-    std::string message;    // 决策说明
+    bool allowed;
+    std::string message;
 };
 
 }  // namespace devops::permission
