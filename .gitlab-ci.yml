@@ -1,0 +1,14 @@
+stages:
+  - build
+
+build_project:
+  stage: build
+  image: gcc:14
+
+  before_script:
+    - apt-get update
+    - apt-get install -y cmake ninja-build
+
+  script:
+    - cmake -S . -B build -G Ninja
+    - cmake --build build
