@@ -14,6 +14,9 @@ namespace devops::tools
     public:
         FileWriteResult Write(const std::string& path,
                               const std::string& content) const;
+
+        FileWriteResult Append(const std::string& path,
+                               const std::string& content) const;
     };
 
 }  // namespace devops::tools
