@@ -6,12 +6,19 @@
 执行过程展示、日志记录与历史回放，并结合 Jenkins、Ansible 和 SonarQube
 完成自动化构建、部署和代码质量检查。
 
-## Quick Start
+## Requirements
+
+- CMake >= 3.16
+- C++17 compiler
+- Windows: MSVC 2022
+- macOS: Apple Clang
+- Linux: GCC
+
+## Build
 
 ```bash
-./scripts/build.sh
-./scripts/run.sh
-```
+cmake -S . -B build
+cmake --build build
 
 ## Documents
 
