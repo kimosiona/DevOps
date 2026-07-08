@@ -17,6 +17,7 @@ add_executable(devops_app
     src/tools/FileWriteTool.cpp
     src/tools/ShellTool.cpp
     src/tools/ToolDispatcher.cpp
+    src/storage/HistoryStorage.cpp
 )
 
 target_include_directories(devops_app
