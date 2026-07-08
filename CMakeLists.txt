@@ -22,6 +22,7 @@ add_executable(devops_app
     src/storage/HistoryStorage.cpp
     src/logging/Logger.cpp
     src/logging/ExecutionLog.cpp
+    src/storage/HistoryStorage.cpp
 )
 
 target_include_directories(devops_app
