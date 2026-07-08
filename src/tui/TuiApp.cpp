@@ -98,14 +98,14 @@ int TuiApp::Run() {
 void TuiApp::PrintWelcome() const {
     std::cout << Color::Cyan << "╔═══════════════════════════════════════════════════════╗\n" << Color::Reset;
     std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "         " << Color::BrightGreen << Color::Bold << "AI Coding Agent v0.2" << Color::Reset;
+    std::cout << "         " << Color::BrightGreen << Color::Bold << "AI Coding Agent v0.2    " << Color::Reset;
     std::cout << "            " << Color::Cyan << "║\n" << Color::Reset;
     std::cout << Color::Cyan << "╠═══════════════════════════════════════════════════════╣\n" << Color::Reset;
     std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "  " << Color::Yellow<<"Tools:"<< Color::Gray<<" read | write | shell | history | replay";
+    std::cout << "  " << Color::Yellow<<"Tools:"<< Color::Yellow<<" read | write | shell | history | replay  ";
     std::cout << "  " << Color::Cyan << "║\n" << Color::Reset;
     std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "  " << Color::Gray<<"Type 'help' for usage info.";
+    std::cout << "  " << Color::Yellow<<"Type 'help' for usage info.   ";
     std::cout << "                    " << Color::Cyan << "║\n" << Color::Reset;
     std::cout << Color::Cyan << "╚═══════════════════════════════════════════════════════╝\n" << Color::Reset;
 }
