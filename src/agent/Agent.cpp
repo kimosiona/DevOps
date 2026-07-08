@@ -1,5 +1,6 @@
 #include "agent/Agent.h"
 
+#include "storage/HistoryStorage.h"
 #include <string>
 
 namespace {
@@ -58,6 +59,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         task.status = TaskStatus::Failed;
         task.error = "Input is empty";
         context_.AddAgentOutput(task.error);
+        storage_.SaveTask(task);
         return task;
     }
 
@@ -91,6 +93,9 @@ Task Agent::RunTask(Task task, bool permission_approved) {
     } else if (task.status != TaskStatus::NeedPermission) {
         context_.AddAgentOutput(task.error);
     }
+
+    storage_.SaveTask(task);
+
 
     return task;
 }
