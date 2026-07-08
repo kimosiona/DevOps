@@ -19,7 +19,7 @@ class Logger {
     const ExecutionLog& Events() const;
 
    private:
-    void log(const std::string& task_id, const std::string& type, const std::string& message);
+    void Log(const std::string& task_id, const std::string& type, const std::string& message);
     void AppendToFile(const LogEvent& event) const;
 
     std::string log_path_;

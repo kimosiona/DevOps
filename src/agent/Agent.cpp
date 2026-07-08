@@ -1,10 +1,13 @@
 #include "agent/Agent.h"
 
 #include <string>
+#include <system_error>
 
+#include "agent/Task.h"
+#include "permission/RiskLevel.h"
 namespace {
 
-std::string Trim(const std::string& text) {
+std::string Trim(const std::string &text) {
     const auto start = text.find_first_not_of(" \t\n\r");
     if (start == std::string::npos) {
         return "";
@@ -36,7 +39,7 @@ std::string ToString(TaskStatus status) {
     return "unknown";
 }
 
-Task Agent::CreateTask(const std::string& input) {
+Task Agent::CreateTask(const std::string &input) {
     Task task;
     task.id = "task-" + std::to_string(next_task_id_++);
     task.input = input;
@@ -44,10 +47,14 @@ Task Agent::CreateTask(const std::string& input) {
     task.steps.push_back("Task created");
 
     context_.AddUserInput(input);
+
+    logger_.LogUserInput(task.id, input);
+    logger_.LogStateChange(task.id, "none", ToString(task.status));
     return task;
 }
 
 Task Agent::RunTask(Task task, bool permission_approved) {
+    logger_.LogStateChange(task.id, ToString((task.status)), "planning");
     task.status = TaskStatus::Planning;
     task.steps.push_back("Planning task");
     task.need_permission = false;
@@ -64,6 +71,8 @@ Task Agent::RunTask(Task task, bool permission_approved) {
     task.status = TaskStatus::Running;
     task.steps.push_back("Running task");
 
+    logger_.LogStateChange(task.id, "planning", "running");
+
     if (input == "help") {
         task.result =
             "Commands: help, read <file>, write <file> <text>, shell <command>, "
@@ -77,6 +86,10 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             task.need_permission = true;
             task.permission_request = result.permission_request;
             task.error = result.error;
+            logger_.LogPermissionRequired(
+                task.id, result.permission_request.action, result.permission_request.target,
+                permission::ToString(result.permission_request.risk_level),
+                result.permission_request.reason);
         } else if (result.success) {
             task.result = result.output;
             task.status = TaskStatus::Done;
@@ -88,8 +101,11 @@ Task Agent::RunTask(Task task, bool permission_approved) {
 
     if (task.status == TaskStatus::Done) {
         context_.AddAgentOutput(task.result);
+        logger_.LogToolResult(task.id, task.result, true);
     } else if (task.status != TaskStatus::NeedPermission) {
         context_.AddAgentOutput(task.error);
+        logger_.LogToolResult(task.id, task.error, false);
+        logger_.LogError(task.id, task.error);
     }
 
     return task;

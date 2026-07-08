@@ -1,13 +1,15 @@
 #include "logging/Logger.h"
 
 #include <chrono>
-#include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 #include "filesystem"
+#include "logging/LogEvent.h"
 
 namespace devops::logging {
 namespace {
@@ -48,4 +50,72 @@ std::string EscaprJson(const std::string& value) {
 }
 
 }  // namespace
+
+Logger::Logger(std::string log_path) : log_path_(std::move(log_path)) {}
+
+void Logger::LogUserInput(const std::string& task_id, const std::string& input) {
+    Log(task_id, "user_input", input);
+}
+
+void Logger::LogStateChange(const std::string& task_id, const std::string& from,
+                            const std::string& to) {
+    Log(task_id, "state_change", from + "->" + to);
+}
+
+void Logger::LogToolResult(const std::string& task_id, const std::string& summary, bool success) {
+    Log(task_id, "tool_result", summary + (success ? " (success)" : " (failure)"));
+}
+
+void Logger::LogPermissionRequired(const std::string& task_id, const std::string& action,
+                                   const std::string& target, const std::string& risk,
+                                   const std::string& reason) {
+    Log(task_id, "permission_requried",
+        "action=" + action + ", target= " + target + ", risk= " + risk + ", reason= " + reason);
+}
+
+void Logger::LogError(const std::string& task_id, const std::string& error) {
+    Log(task_id, "error", error);
+}
+
+const ExecutionLog& Logger::Events() const {
+    return execution_log_;
+}
+
+void Logger::Log(const std::string& task_id, const std::string& type, const std::string& message) {
+    LogEvent event;
+    event.task_id = task_id;
+    event.type = type;
+    event.message = message;
+    event.timestamp = CurrentTimestamp();
+
+    execution_log_.AddEvent(event);
+    AppendToFile(event);
+}
+
+void Logger::AppendToFile(const LogEvent& event) const {
+    const std::filesystem::path path(log_path_);
+
+    if (!path.parent_path().empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+
+        std::ofstream file(path, std::ios::app);
+        if (!file.is_open()) {
+            return;
+        }
+    }
+
+    std::ofstream file(path, std::ios::app);
+    if (!file.is_open()) {
+        return;
+    }
+
+    file << "{"
+         << "timestamp\":\"" << event.timestamp << "\","
+         << "task_id\":\"" << event.task_id << "\","
+         << "type\":\"" << event.type << "\","
+         << "message\":\"" << event.message << "\""
+         << "}";
+    file << std::endl;
+}
 }  // namespace devops::logging
