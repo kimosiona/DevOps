@@ -139,11 +139,6 @@ ShellResult ShellTool::Execute(const std::string& command, const ShellOptions& o
         return result;
     }
 
-    if (IsDangerous(trimmed_command)) {
-        result.error = "Dangerous command blocked: " + trimmed_command;
-        return result;
-    }
-
     return ExecuteImpl(trimmed_command, options);
 }
 

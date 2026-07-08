@@ -47,9 +47,10 @@ Task Agent::CreateTask(const std::string& input) {
     return task;
 }
 
-Task Agent::RunTask(Task task) {
+Task Agent::RunTask(Task task, bool permission_approved) {
     task.status = TaskStatus::Planning;
     task.steps.push_back("Planning task");
+    task.need_permission = false;
 
     const std::string input = Trim(task.input);
 
@@ -69,9 +70,14 @@ Task Agent::RunTask(Task task) {
             "run <command>, exit";
         task.status = TaskStatus::Done;
     } else {
-        const auto result = tool_dispatcher_.Execute(input);
+        const auto result = tool_dispatcher_.Execute(input, permission_approved);
 
-        if (result.success) {
+        if (result.need_permission) {
+            task.status = TaskStatus::NeedPermission;
+            task.need_permission = true;
+            task.permission_request = result.permission_request;
+            task.error = result.error;
+        } else if (result.success) {
             task.result = result.output;
             task.status = TaskStatus::Done;
         } else {
@@ -82,7 +88,7 @@ Task Agent::RunTask(Task task) {
 
     if (task.status == TaskStatus::Done) {
         context_.AddAgentOutput(task.result);
-    } else {
+    } else if (task.status != TaskStatus::NeedPermission) {
         context_.AddAgentOutput(task.error);
     }
 

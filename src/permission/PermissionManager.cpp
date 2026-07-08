@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
-#include <iostream>
 #include <string>
 #include <vector>
 
@@ -131,57 +130,8 @@ PermissionRequest PermissionManager::EvaluateRisk(const std::string& action,
     return request;
 }
 
-PermissionDecision PermissionManager::RequestConfirmation(const PermissionRequest& request) const {
-    PermissionDecision decision;
-
-    if (request.risk_level == RiskLevel::Low || request.risk_level == RiskLevel::Medium) {
-        decision.allowed = true;
-        decision.message = ToString(request.risk_level) + " risk, auto-approved.";
-        return decision;
-    }
-
-    std::cout << "\n=== Permission Required ===" << std::endl;
-    std::cout << "Action:     " << request.action << std::endl;
-    std::cout << "Target:     " << request.target << std::endl;
-    std::cout << "Risk Level: " << ToString(request.risk_level) << std::endl;
-    std::cout << "Reason:     " << request.reason << std::endl;
-    std::cout << "============================" << std::endl;
-
-    while (true) {
-        std::cout << "Allow this operation? [y/N]: ";
-        std::string response;
-        if (!std::getline(std::cin, response)) {
-            decision.allowed = false;
-            decision.message = "Input closed, operation denied.";
-            return decision;
-        }
-
-        response = Trim(response);
-        if (response == "y" || response == "Y" || response == "yes" || response == "Yes") {
-            decision.allowed = true;
-            decision.message = "User approved.";
-            return decision;
-        }
-        if (response.empty() || response == "n" || response == "N" || response == "no" ||
-            response == "No") {
-            decision.allowed = false;
-            decision.message = "User denied.";
-            return decision;
-        }
-        std::cout << "Please answer 'y' or 'n'." << std::endl;
-    }
-}
-
-ConfirmResult PermissionManager::ConfirmAction(const std::string& action,
-                                               const std::string& target) const {
-    ConfirmResult result;
-    auto request = EvaluateRisk(action, target);
-    auto decision = RequestConfirmation(request);
-
-    result.allowed = decision.allowed;
-    result.message = decision.message;
-    result.risk_level = request.risk_level;
-    return result;
+bool PermissionManager::IsAutoApproved(const PermissionRequest& request) const {
+    return request.risk_level == RiskLevel::Low || request.risk_level == RiskLevel::Medium;
 }
 
 }  // namespace devops::permission

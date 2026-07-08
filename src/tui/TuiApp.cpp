@@ -4,6 +4,15 @@
 #include <string>
 
 #include "agent/Task.h"
+#include "permission/RiskLevel.h"
+
+namespace {
+
+bool IsApprovedAnswer(const std::string& answer) {
+    return answer == "y" || answer == "Y" || answer == "yes" || answer == "Yes";
+}
+
+}  // namespace
 
 namespace devops::tui {
 int TuiApp::Run() {
@@ -39,6 +48,26 @@ int TuiApp::Run() {
         // 执行任务
         std::cout << "-> Planning...\n";
         task = agent_.RunTask(task);
+
+        if (task.status == agent::TaskStatus::NeedPermission) {
+            const auto& request = task.permission_request;
+
+            std::cout << "\n=== Permission Required ===\n";
+            std::cout << "Action:     " << request.action << "\n";
+            std::cout << "Target:     " << request.target << "\n";
+            std::cout << "Risk Level: " << permission::ToString(request.risk_level) << "\n";
+            std::cout << "Reason:     " << request.reason << "\n";
+            std::cout << "Allow this operation? [y/N]: ";
+
+            std::string answer;
+            if (std::getline(std::cin, answer) && IsApprovedAnswer(answer)) {
+                task = agent_.RunTask(task, true);
+            } else {
+                task.status = agent::TaskStatus::Failed;
+                task.need_permission = false;
+                task.error = "Permission denied by user.";
+            }
+        }
 
         // 展示结果
         std::cout << "[" << task.id << "] "
