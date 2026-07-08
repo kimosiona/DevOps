@@ -5,6 +5,7 @@
 #include "agent/Task.h"
 #include "context/ContextManager.h"
 #include "logging/Logger.h"
+#include "storage/HistoryStorage.h"
 #include "tools/ToolDispatcher.h"
 
 namespace devops::agent {
@@ -19,6 +20,7 @@ class Agent {
     context::ContextManager context_;
     tools::ToolDispatcher tool_dispatcher_;
     logging::Logger logger_;
+    storage::Storage storage_;
 };
 
 }  // namespace devops::agent

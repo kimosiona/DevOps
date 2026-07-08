@@ -1,5 +1,6 @@
 #include "agent/Agent.h"
 
+#include "storage/HistoryStorage.h"
 #include <string>
 #include <system_error>
 
@@ -65,6 +66,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         task.status = TaskStatus::Failed;
         task.error = "Input is empty";
         context_.AddAgentOutput(task.error);
+        storage_.SaveTask(task);
         return task;
     }
 
@@ -107,6 +109,9 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         logger_.LogToolResult(task.id, task.error, false);
         logger_.LogError(task.id, task.error);
     }
+
+    storage_.SaveTask(task);
+
 
     return task;
 }
