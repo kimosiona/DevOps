@@ -8,6 +8,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <map>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -70,6 +71,47 @@ std::string QuoteArgument(const std::string& arg) {
 }
 
 #ifdef _WIN32
+
+std::string TranslateCommand(const std::string& command) {
+    const std::string trimmed = Trim(command);
+
+    if (trimmed.rfind("touch ", 0) == 0) {
+        const std::string filename = Trim(trimmed.substr(6));
+        if (!filename.empty()) {
+            return "type nul > " + filename;
+        }
+    }
+
+    if (trimmed == "pwd") {
+        return "cd";
+    }
+
+    std::istringstream iss(trimmed);
+    std::string first_word;
+    iss >> first_word;
+
+    std::string rest;
+    std::getline(iss, rest);
+    rest = Trim(rest);
+
+    static const std::map<std::string, std::string> kTranslationTable = {
+        {"ls", "dir"},
+        {"ll", "dir"},
+        {"rm", "del"},
+        {"cat", "type"},
+        {"cp", "copy"},
+        {"mv", "move"},
+        {"clear", "cls"},
+    };
+
+    const auto it = kTranslationTable.find(first_word);
+    if (it != kTranslationTable.end()) {
+        if (rest.empty()) return it->second;
+        return it->second + " " + rest;
+    }
+
+    return command;
+}
 
 std::string ReadPipe(HANDLE pipe) {
     std::string output;
@@ -190,7 +232,8 @@ ShellResult ShellTool::ExecuteImpl(const std::string& command, const ShellOption
         return result;
     }
 
-    std::string command_line = "cmd.exe /c " + command;
+    const std::string translated = TranslateCommand(command);
+    std::string command_line = "cmd.exe /c " + translated;
     std::string working_directory =
         options.workingDirectory.empty() ? "." : options.workingDirectory;
 
