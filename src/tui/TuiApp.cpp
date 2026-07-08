@@ -5,7 +5,7 @@
 
 #include "agent/Task.h"
 #include "permission/RiskLevel.h"
-#include"tui/Colors.h"
+#include "tui/Colors.h"
 
 namespace {
 
@@ -17,13 +17,13 @@ bool IsApprovedAnswer(const std::string& answer) {
 
 namespace devops::tui {
 int TuiApp::Run() {
+    (void)Color::EnableVirtualTerminalColors();
     PrintWelcome();
 
     std::string input;
 
     while (1) {
         std::cout << "\n" << Color::BrightGreen << "agent> " << Color::Reset;
-
 
         if (!std::getline(std::cin, input)) {
             std::cout << "\nInput closed. Bye.\n";
@@ -43,9 +43,9 @@ int TuiApp::Run() {
 
         auto task = agent_.CreateTask(input);
 
- std::cout << Color::Gray << "\n[" << task.id << "] "
-           << "status = " << agent::ToString(task.status) << ", input = \"" << task.input
-           << "\"" << Color::Reset << std::endl;
+        std::cout << Color::Gray << "\n[" << task.id << "] "
+                  << "status = " << agent::ToString(task.status) << ", input = \"" << task.input
+                  << "\"" << Color::Reset << std::endl;
 
         // 执行任务
         std::cout << Color::Yellow << "-> Planning..." << Color::Reset << "\n";
@@ -54,7 +54,8 @@ int TuiApp::Run() {
         if (task.status == agent::TaskStatus::NeedPermission) {
             const auto& request = task.permission_request;
 
-           std::cout << "\n" << Color::BrightRed << "=== Permission Required ===" << Color::Reset << "\n";
+            std::cout << "\n"
+                      << Color::BrightRed << "=== Permission Required ===" << Color::Reset << "\n";
             std::cout << Color::Cyan << "Action:     " << Color::Reset << request.action << "\n";
             std::cout << Color::Cyan << "Target:     " << Color::Reset << request.target << "\n";
             std::cout << Color::Cyan << "Risk Level: " << Color::Reset;
@@ -72,7 +73,6 @@ int TuiApp::Run() {
             std::cout << Color::Cyan << "Reason:     " << Color::Reset << request.reason << "\n";
             std::cout << Color::Yellow << "Allow this operation? [y/N]: " << Color::Reset;
 
-
             std::string answer;
             if (std::getline(std::cin, answer) && IsApprovedAnswer(answer)) {
                 task = agent_.RunTask(task, true);
@@ -84,7 +84,7 @@ int TuiApp::Run() {
         }
 
         // 展示结果
-       if (task.status == agent::TaskStatus::Failed) {
+        if (task.status == agent::TaskStatus::Failed) {
             std::cout << Color::BrightRed << "Error: " << Color::Reset << task.error << std::endl;
         } else {
             std::cout << Color::Cyan << "--- Output ---" << Color::Reset << "\n";
@@ -96,29 +96,38 @@ int TuiApp::Run() {
 }
 
 void TuiApp::PrintWelcome() const {
-    std::cout << Color::Cyan << "╔═══════════════════════════════════════════════════════╗\n" << Color::Reset;
+    std::cout << Color::Cyan << "╔═══════════════════════════════════════════════════════╗\n"
+              << Color::Reset;
     std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "         " << Color::BrightGreen << Color::Bold << "AI Coding Agent v0.2" << Color::Reset;
-    std::cout << "            " << Color::Cyan << "║\n" << Color::Reset;
-    std::cout << Color::Cyan << "╠═══════════════════════════════════════════════════════╣\n" << Color::Reset;
+    std::cout << "               " << Color::BrightGreen << Color::Bold
+              << "AI Coding Agent v0.2    " << Color::Reset;
+    std::cout << "                " << Color::Cyan << "║\n" << Color::Reset;
+    std::cout << Color::Cyan << "╠═══════════════════════════════════════════════════════╣\n"
+              << Color::Reset;
     std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "  " << Color::Yellow<<"Tools:"<< Color::Gray<<" read | write | shell | history | replay";
+    std::cout << "  " << Color::Yellow << "Tools:" << Color::Yellow
+              << " read | write | shell | history | replay     ";
     std::cout << "  " << Color::Cyan << "║\n" << Color::Reset;
     std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "  " << Color::Gray<<"Type 'help' for usage info.";
-    std::cout << "                    " << Color::Cyan << "║\n" << Color::Reset;
-    std::cout << Color::Cyan << "╚═══════════════════════════════════════════════════════╝\n" << Color::Reset;
+    std::cout << "  " << Color::Yellow << "Type 'help' for usage info.   ";
+    std::cout << "                       " << Color::Cyan << "║\n" << Color::Reset;
+    std::cout << Color::Cyan << "╚═══════════════════════════════════════════════════════╝\n"
+              << Color::Reset;
 }
 
 void TuiApp::PrintHelp() const {
     std::cout << "\n" << Color::Bold << "Commands:" << Color::Reset << "\n";
     std::cout << "  " << Color::Green << "help" << Color::Reset << "              Show this help\n";
     std::cout << "  " << Color::Green << "read <path>" << Color::Reset << "       Read a file\n";
-    std::cout << "  " << Color::Green << "write <path> <text>" << Color::Reset << "  Write text to a file\n";
-    std::cout << "  " << Color::Green << "shell <command>" << Color::Reset << "   Execute a shell command\n";
-    std::cout << "  " << Color::Green << "history" << Color::Reset << "           Show task history\n";
+    std::cout << "  " << Color::Green << "write <path> <text>" << Color::Reset
+              << "  Write text to a file\n";
+    std::cout << "  " << Color::Green << "shell <command>" << Color::Reset
+              << "   Execute a shell command\n";
+    std::cout << "  " << Color::Green << "history" << Color::Reset
+              << "           Show task history\n";
     std::cout << "  " << Color::Green << "replay <task-id>" << Color::Reset << "  Replay a task\n";
-    std::cout << "  " << Color::Green << "exit / quit" << Color::Reset << "      Quit application\n";
+    std::cout << "  " << Color::Green << "exit / quit" << Color::Reset
+              << "      Quit application\n";
     std::cout << "\n" << Color::Gray << "Examples:" << Color::Reset << "\n";
     std::cout << "  " << Color::Gray << "read src/tools/ShellTool.cpp\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "shell ls -la\n" << Color::Reset;

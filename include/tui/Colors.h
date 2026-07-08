@@ -2,6 +2,13 @@
 
 #include <string>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace devops::tui {
 
 namespace Color {
@@ -22,6 +29,31 @@ namespace Color {
 
     const std::string Bold      = "\033[1m";
     const std::string Underline = "\033[4m";
+
+    inline bool EnableVirtualTerminalColors() {
+#ifdef _WIN32
+        SetConsoleOutputCP(CP_UTF8);
+
+        const HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (output == INVALID_HANDLE_VALUE || output == nullptr) {
+            return false;
+        }
+
+        DWORD mode = 0;
+        if (!GetConsoleMode(output, &mode)) {
+            return false;
+        }
+
+        const DWORD color_mode = mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+        if (color_mode == mode) {
+            return true;
+        }
+
+        return SetConsoleMode(output, color_mode) != 0;
+#else
+        return true;
+#endif
+    }
 }
 
 }  // namespace devops::tui
