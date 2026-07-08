@@ -6,6 +6,7 @@
 #include "tools/FileReadTool.h"
 #include "tools/FileWriteTool.h"
 #include "tools/ShellTool.h"
+#include "storage/HistoryStorage.h"
 
 namespace {
 
@@ -83,6 +84,11 @@ namespace devops::tools {
 
 ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_approved) const {
     std::string path;
+
+    if (input == "history") {
+    return ExecuteHistory();
+}
+
     if (TryParseReadCommand(input, path)) {
         return ExecuteRead(path, permission_approved);
     }
@@ -168,5 +174,33 @@ ToolResult ToolDispatcher::ExecuteShell(const std::string& command,
     }
     return result;
 }
+
+ToolResult ToolDispatcher::ExecuteHistory() const {
+    storage::Storage storage;
+    auto tasks = storage.LoadHistory();
+
+    ToolResult result;
+    if (tasks.empty()) {
+        result.output = "No history found.";
+        return result;
+    }
+
+    std::ostringstream output;
+    output << "=== History (" << tasks.size() << " tasks) ===\n";
+    for (const auto& task : tasks) {
+        output << "  [" << task.id << "] " << task.input
+               << " → " << agent::ToString(task.status) << "\n";
+    }
+    result.output = output.str();
+    result.success = true;
+    return result;
+}
+
+
+
+
+
+
+
 
 }  // namespace devops::tools
