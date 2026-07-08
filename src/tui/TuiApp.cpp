@@ -17,6 +17,7 @@ bool IsApprovedAnswer(const std::string& answer) {
 
 namespace devops::tui {
 int TuiApp::Run() {
+    (void)Color::EnableVirtualTerminalColors();
     PrintWelcome();
 
     std::string input;
