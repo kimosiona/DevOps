@@ -23,6 +23,7 @@ class Agent {
     storage::Storage storage_;
     logging::Logger logger_;
     storage::Storage storage_;
+    logging::Logger logger_;
 };
 
 }  // namespace devops::agent
