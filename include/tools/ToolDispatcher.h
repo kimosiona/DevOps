@@ -16,6 +16,8 @@ class ToolDispatcher {
                             bool permission_approved = false) const;
     ToolResult ExecuteShell(const std::string& command, bool permission_approved = false) const;
 
+    ToolResult ExecuteHistory() const;
+    ToolResult ExecuteReplay(const std::string& task_id) const;
     permission::PermissionManager permission_manager_;
 };
 
