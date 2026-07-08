@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "permission/PermissionRequest.h"
 namespace devops::agent {
 
 enum class TaskStatus {
@@ -24,6 +25,8 @@ struct Task {
     std::string result;
     std::string error;
     std::vector<std::string> steps;  // store the steps into logs
+    bool need_permission = false;
+    permission::PermissionRequest permission_request;
 };
 
 }  // namespace devops::agent

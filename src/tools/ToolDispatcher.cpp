@@ -3,7 +3,6 @@
 #include <sstream>
 #include <string>
 
-#include "permission/RiskLevel.h"
 #include "tools/FileReadTool.h"
 #include "tools/FileWriteTool.h"
 #include "tools/ShellTool.h"
@@ -69,11 +68,12 @@ bool TryParseShellCommand(const std::string& input, std::string& command) {
     return false;
 }
 
-devops::tools::ToolResult PermissionDeniedResult(
-    const devops::permission::ConfirmResult& permission_result) {
+devops::tools::ToolResult NeedPermissionResult(
+    const devops::permission::PermissionRequest& request) {
     devops::tools::ToolResult result;
-    result.success = false;
-    result.error = "Permission denied: " + permission_result.message;
+    result.need_permission = true;
+    result.permission_request = request;
+    result.error = "Permission required: " + request.reason;
     return result;
 }
 
@@ -81,20 +81,20 @@ devops::tools::ToolResult PermissionDeniedResult(
 
 namespace devops::tools {
 
-ToolResult ToolDispatcher::Execute(const std::string& input) const {
+ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_approved) const {
     std::string path;
     if (TryParseReadCommand(input, path)) {
-        return ExecuteRead(path);
+        return ExecuteRead(path, permission_approved);
     }
 
     std::string content;
     if (TryParseWriteCommand(input, path, content)) {
-        return ExecuteWrite(path, content);
+        return ExecuteWrite(path, content, permission_approved);
     }
 
     std::string command;
     if (TryParseShellCommand(input, command)) {
-        return ExecuteShell(command);
+        return ExecuteShell(command, permission_approved);
     }
 
     ToolResult result;
@@ -102,10 +102,10 @@ ToolResult ToolDispatcher::Execute(const std::string& input) const {
     return result;
 }
 
-ToolResult ToolDispatcher::ExecuteRead(const std::string& path) const {
-    const auto permission = permission_manager_.ConfirmAction("file_read", path);
-    if (!permission.allowed) {
-        return PermissionDeniedResult(permission);
+ToolResult ToolDispatcher::ExecuteRead(const std::string& path, bool permission_approved) const {
+    const auto request = permission_manager_.EvaluateRisk("file_read", path);
+    if (!permission_manager_.IsAutoApproved(request) && !permission_approved) {
+        return NeedPermissionResult(request);
     }
 
     FileReadTool file_read_tool;
@@ -121,10 +121,11 @@ ToolResult ToolDispatcher::ExecuteRead(const std::string& path) const {
     return result;
 }
 
-ToolResult ToolDispatcher::ExecuteWrite(const std::string& path, const std::string& content) const {
-    const auto permission = permission_manager_.ConfirmAction("file_write", path);
-    if (!permission.allowed) {
-        return PermissionDeniedResult(permission);
+ToolResult ToolDispatcher::ExecuteWrite(const std::string& path, const std::string& content,
+                                        bool permission_approved) const {
+    const auto request = permission_manager_.EvaluateRisk("file_write", path);
+    if (!permission_manager_.IsAutoApproved(request) && !permission_approved) {
+        return NeedPermissionResult(request);
     }
 
     FileWriteTool file_write_tool;
@@ -140,10 +141,11 @@ ToolResult ToolDispatcher::ExecuteWrite(const std::string& path, const std::stri
     return result;
 }
 
-ToolResult ToolDispatcher::ExecuteShell(const std::string& command) const {
-    const auto permission = permission_manager_.ConfirmAction("shell_exec", command);
-    if (!permission.allowed) {
-        return PermissionDeniedResult(permission);
+ToolResult ToolDispatcher::ExecuteShell(const std::string& command,
+                                        bool permission_approved) const {
+    const auto request = permission_manager_.EvaluateRisk("shell_exec", command);
+    if (!permission_manager_.IsAutoApproved(request) && !permission_approved) {
+        return NeedPermissionResult(request);
     }
 
     ShellTool shell_tool;

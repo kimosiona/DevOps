@@ -8,12 +8,13 @@
 namespace devops::tools {
 class ToolDispatcher {
    public:
-    ToolResult Execute(const std::string& input) const;
+    ToolResult Execute(const std::string& input, bool permission_approved = false) const;
 
    private:
-    ToolResult ExecuteRead(const std::string& path) const;
-    ToolResult ExecuteWrite(const std::string& path, const std::string& content) const;
-    ToolResult ExecuteShell(const std::string& command) const;
+    ToolResult ExecuteRead(const std::string& path, bool permission_approved = false) const;
+    ToolResult ExecuteWrite(const std::string& path, const std::string& content,
+                            bool permission_approved = false) const;
+    ToolResult ExecuteShell(const std::string& command, bool permission_approved = false) const;
 
     permission::PermissionManager permission_manager_;
 };

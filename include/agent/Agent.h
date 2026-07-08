@@ -11,7 +11,7 @@ namespace devops::agent {
 class Agent {
    public:
     Task CreateTask(const std::string& input);
-    Task RunTask(Task task);
+    Task RunTask(Task task, bool permission_approved = false);
 
    private:
     int next_task_id_ = 1;
