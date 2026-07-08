@@ -7,8 +7,8 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <utility>
 
-#include "filesystem"
 #include "logging/LogEvent.h"
 
 namespace devops::logging {
@@ -22,7 +22,7 @@ std::string CurrentTimestamp() {
     return output.str();
 }
 
-std::string EscaprJson(const std::string& value) {
+std::string EscapeJson(const std::string& value) {
     std::string escaped;
     for (char c : value) {
         switch (c) {
@@ -59,18 +59,18 @@ void Logger::LogUserInput(const std::string& task_id, const std::string& input) 
 
 void Logger::LogStateChange(const std::string& task_id, const std::string& from,
                             const std::string& to) {
-    Log(task_id, "state_change", from + "->" + to);
+    Log(task_id, "state_change", from + " -> " + to);
 }
 
 void Logger::LogToolResult(const std::string& task_id, const std::string& summary, bool success) {
-    Log(task_id, "tool_result", summary + (success ? " (success)" : " (failure)"));
+    Log(task_id, success ? "tool_success" : "tool_failure", summary);
 }
 
 void Logger::LogPermissionRequired(const std::string& task_id, const std::string& action,
                                    const std::string& target, const std::string& risk,
                                    const std::string& reason) {
-    Log(task_id, "permission_requried",
-        "action=" + action + ", target= " + target + ", risk= " + risk + ", reason= " + reason);
+    Log(task_id, "permission_required",
+        "action=" + action + ", target=" + target + ", risk=" + risk + ", reason=" + reason);
 }
 
 void Logger::LogError(const std::string& task_id, const std::string& error) {
@@ -98,11 +98,6 @@ void Logger::AppendToFile(const LogEvent& event) const {
     if (!path.parent_path().empty()) {
         std::error_code ec;
         std::filesystem::create_directories(path.parent_path(), ec);
-
-        std::ofstream file(path, std::ios::app);
-        if (!file.is_open()) {
-            return;
-        }
     }
 
     std::ofstream file(path, std::ios::app);
@@ -111,10 +106,10 @@ void Logger::AppendToFile(const LogEvent& event) const {
     }
 
     file << "{"
-         << "timestamp\":\"" << event.timestamp << "\","
-         << "task_id\":\"" << event.task_id << "\","
-         << "type\":\"" << event.type << "\","
-         << "message\":\"" << event.message << "\""
+         << "\"timestamp\":\"" << EscapeJson(event.timestamp) << "\","
+         << "\"task_id\":\"" << EscapeJson(event.task_id) << "\","
+         << "\"type\":\"" << EscapeJson(event.type) << "\","
+         << "\"message\":\"" << EscapeJson(event.message) << "\""
          << "}";
     file << std::endl;
 }
