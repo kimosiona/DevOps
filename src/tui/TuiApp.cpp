@@ -94,22 +94,21 @@ int TuiApp::Run() {
 }
 
 void TuiApp::PrintWelcome() const {
-    std::cout << Color::Cyan << "╔═══════════════════════════════════════════════════════╗\n"
-              << Color::Reset;
-    std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "               " << Color::BrightGreen << Color::Bold
-              << "AI Coding Agent v0.2    " << Color::Reset;
-    std::cout << "                " << Color::Cyan << "║\n" << Color::Reset;
-    std::cout << Color::Cyan << "╠═══════════════════════════════════════════════════════╣\n"
-              << Color::Reset;
-    std::cout << Color::Cyan << "║" << Color::Reset << Color::Yellow << "  Tools:" << Color::Reset
-              << " read | write | edit | shell | history | replay" << Color::Cyan << "║\n"
-              << Color::Reset;
-    std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "  " << Color::Yellow << "Type 'help' for usage info.   ";
-    std::cout << "                       " << Color::Cyan << "║\n" << Color::Reset;
-    std::cout << Color::Cyan << "╚═══════════════════════════════════════════════════════╝\n"
-              << Color::Reset;
+    using namespace devops::tui;
+
+    std::cout << "\n";
+    std::cout << Color::Cyan << "     █████╗  ██████╗ ███████╗███╗   ██╗████████╗\n" << Color::Reset;
+    std::cout << Color::Cyan << "    ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝\n" << Color::Reset;
+    std::cout << Color::Cyan << "    ███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║   \n" << Color::Reset;
+    std::cout << Color::Cyan << "    ██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║   \n" << Color::Reset;
+    std::cout << Color::Cyan << "    ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║   \n" << Color::Reset;
+    std::cout << Color::Cyan << "    ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝   \n" << Color::Reset;
+    std::cout << "\n";
+    std::cout << Color::Gray << "    ───  AI Coding Agent v1.0  ───\n" << Color::Reset;
+    std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
+    std::cout << "\n";
+    std::cout << Color::Yellow << "    read  write  edit  shell  history  replay  help  exit\n" << Color::Reset;
+    std::cout << "\n";
 }
 
 void TuiApp::PrintHelp() const {
