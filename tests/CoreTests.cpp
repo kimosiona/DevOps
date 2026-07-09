@@ -89,6 +89,40 @@ int main() {
           "dangerous shell command should be high risk");
     Check(!permission_manager.IsAutoApproved(dangerous_shell),
           "high-risk shell command should not be auto-approved");
+    const auto normal_shell = permission_manager.EvaluateRisk("shell_exec", "echo hello");
+    Check(normal_shell.risk_level == devops::permission::RiskLevel::Medium,
+          "normal shell command should remain medium risk");
+    Check(permission_manager.IsAutoApproved(normal_shell),
+          "medium-risk shell command should stay auto-approved");
+    const auto windows_path =
+        permission_manager.EvaluateRisk("file_write", "C:/Windows/System32/demo.txt");
+    Check(windows_path.risk_level == devops::permission::RiskLevel::High,
+          "Windows protected paths should be high risk");
+    const auto macos_path = permission_manager.EvaluateRisk("file_write", "/System/demo.txt");
+    Check(macos_path.risk_level == devops::permission::RiskLevel::High,
+          "macOS protected paths should be high risk");
+    const auto shell_sensitive_path =
+        permission_manager.EvaluateRisk("shell_exec", "type C:/Windows/System32/drivers/etc/hosts");
+    Check(shell_sensitive_path.risk_level == devops::permission::RiskLevel::High,
+          "shell commands mentioning protected paths should be high risk");
+
+    {
+        std::ofstream config("permission-test-rules.json");
+        config << "{\n"
+               << "  \"dangerous_commands\": [\"erase-me\"],\n"
+               << "  \"protected_paths\": [\"/custom-secret\"],\n"
+               << "  \"require_confirmation_for\": [\"execute_shell\"]\n"
+               << "}\n";
+    }
+    devops::permission::PermissionManager configured_manager("permission-test-rules.json");
+    const auto configured_shell =
+        configured_manager.EvaluateRisk("shell_exec", "erase-me workspace");
+    Check(configured_shell.risk_level == devops::permission::RiskLevel::High,
+          "custom dangerous command from permissions.json should be high risk");
+    const auto configured_path =
+        configured_manager.EvaluateRisk("file_read", "/custom-secret/token.txt");
+    Check(configured_path.risk_level == devops::permission::RiskLevel::Medium,
+          "custom protected path from permissions.json should be medium risk for reads");
 
     devops::storage::Storage storage;
     Task stored_task;
@@ -163,6 +197,7 @@ int main() {
           "denial reason should be persisted");
 
     fs::remove("flow.txt", error_code);
+    fs::remove("permission-test-rules.json", error_code);
     fs::remove_all("data", error_code);
     fs::remove_all("logs", error_code);
 

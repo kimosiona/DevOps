@@ -29,9 +29,7 @@ class ShellTool {
     ShellResult Execute(const std::vector<std::string>& args,
                         const ShellOptions& options = {}) const;
 
-    static bool IsDangerous(const std::string& command);
     static bool IsPathSafe(const std::string& path);
-    static const std::vector<std::string>& GetDangerousPatterns();
 
    private:
     ShellResult ExecuteImpl(const std::string& command, const ShellOptions& options) const;

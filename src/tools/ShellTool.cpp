@@ -24,18 +24,6 @@ namespace devops::tools {
 
 namespace {
 
-const std::vector<std::string> kDangerousPatterns = {
-    "rm -rf", "rm -fr", "rm -r",    "rm -f",      "sudo ",    "chmod ",  "chown ",
-    "mkfs",   "dd if=", "shutdown", "reboot",     "diskpart", "format ", "del /f",
-    "del /s", "rd /s",  "rd /q",    "powershell", "cmd /c",   "> /dev",  ">\\\\.\\",
-};
-
-std::string ToLower(std::string value) {
-    std::transform(value.begin(), value.end(), value.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return value;
-}
-
 std::string Trim(const std::string& value) {
     const auto begin = value.find_first_not_of(" \t\n\r\f\v");
     if (begin == std::string::npos) {
@@ -44,10 +32,6 @@ std::string Trim(const std::string& value) {
 
     const auto end = value.find_last_not_of(" \t\n\r\f\v");
     return value.substr(begin, end - begin + 1);
-}
-
-bool ContainsPattern(const std::string& text, const std::string& pattern) {
-    return ToLower(text).find(ToLower(pattern)) != std::string::npos;
 }
 
 std::string QuoteArgument(const std::string& arg) {
@@ -152,24 +136,11 @@ void DrainPipe(int fd, std::string& output) {
 
 }  // namespace
 
-bool ShellTool::IsDangerous(const std::string& command) {
-    for (const auto& pattern : kDangerousPatterns) {
-        if (ContainsPattern(command, pattern)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool ShellTool::IsPathSafe(const std::string& path) {
     if (path.empty()) {
         return true;
     }
     return path.find("..") == std::string::npos;
-}
-
-const std::vector<std::string>& ShellTool::GetDangerousPatterns() {
-    return kDangerousPatterns;
 }
 
 ShellResult ShellTool::Execute(const std::string& command, const ShellOptions& options) const {
