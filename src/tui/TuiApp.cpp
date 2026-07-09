@@ -124,7 +124,14 @@ void TuiApp::PrintHelp() const {
               << "   Execute a shell command\n";
     std::cout << "  " << Color::Green << "history" << Color::Reset
               << "           Show task history\n";
-    std::cout << "  " << Color::Green << "replay <task-id>" << Color::Reset << "  Replay a task\n";
+    std::cout << "  " << Color::Green << "history <task-id>" << Color::Reset
+              << " Show one task\n";
+    std::cout << "  " << Color::Green << "history clear" << Color::Reset
+              << "     Clear task history\n";
+    std::cout << "  " << Color::Green << "replay <task-id>" << Color::Reset
+              << "  View recorded task\n";
+    std::cout << "  " << Color::Green << "rerun <task-id>" << Color::Reset
+              << "   Execute task again\n";
     std::cout << "  " << Color::Green << "exit / quit" << Color::Reset
               << "      Quit application\n";
     std::cout << "\n" << Color::Gray << "Examples:" << Color::Reset << "\n";
@@ -132,6 +139,7 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Gray << "shell ls -la\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "history\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "replay task-1\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
 }
 
 }  // namespace devops::tui
