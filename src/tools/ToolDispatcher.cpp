@@ -3,12 +3,12 @@
 #include <sstream>
 #include <string>
 
+#include "storage/HistoryStorage.h"
+#include "storage/ReplayService.h"
+#include "tools/FileEditTool.h"
 #include "tools/FileReadTool.h"
 #include "tools/FileWriteTool.h"
 #include "tools/ShellTool.h"
-#include "storage/HistoryStorage.h"
-#include "storage/ReplayService.h"
-#include "../storage/ReplayService.cpp"
 
 namespace {
 
@@ -51,6 +51,35 @@ bool TryParseWriteCommand(const std::string& input, std::string& path, std::stri
     std::getline(stream, remaining);
     content = Trim(remaining);
     return !content.empty();
+}
+
+bool TryParseEditCommand(const std::string& input, std::string& path, std::string& old_text,
+                         std::string& new_text) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "edit ";
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    std::istringstream stream(trimmed.substr(prefix.size()));
+    stream >> path;
+    if (path.empty()) {
+        return false;
+    }
+
+    std::string replacement;
+    std::getline(stream, replacement);
+    replacement = Trim(replacement);
+
+    const std::string delimiter = " => ";
+    const std::size_t delimiter_position = replacement.find(delimiter);
+    if (delimiter_position == std::string::npos) {
+        return false;
+    }
+
+    old_text = Trim(replacement.substr(0, delimiter_position));
+    new_text = Trim(replacement.substr(delimiter_position + delimiter.size()));
+    return !old_text.empty();
 }
 
 bool TryParseShellCommand(const std::string& input, std::string& command) {
@@ -117,6 +146,12 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecuteWrite(path, content, permission_approved);
     }
 
+    std::string old_text;
+    std::string new_text;
+    if (TryParseEditCommand(input, path, old_text, new_text)) {
+        return ExecuteEdit(path, old_text, new_text, permission_approved);
+    }
+
     std::string command;
     if (TryParseShellCommand(input, command)) {
         return ExecuteShell(command, permission_approved);
@@ -166,6 +201,27 @@ ToolResult ToolDispatcher::ExecuteWrite(const std::string& path, const std::stri
     return result;
 }
 
+ToolResult ToolDispatcher::ExecuteEdit(const std::string& path, const std::string& old_text,
+                                       const std::string& new_text,
+                                       bool permission_approved) const {
+    const auto request = permission_manager_.EvaluateRisk("file_edit", path);
+    if (!permission_manager_.IsAutoApproved(request) && !permission_approved) {
+        return NeedPermissionResult(request);
+    }
+
+    FileEditTool file_edit_tool;
+    const auto edit_result = file_edit_tool.Replace(path, old_text, new_text);
+
+    ToolResult result;
+    result.success = edit_result.success;
+    if (edit_result.success) {
+        result.output = "FileEditTool updated: " + path;
+    } else {
+        result.error = "FileEditTool failed: " + edit_result.error;
+    }
+    return result;
+}
+
 ToolResult ToolDispatcher::ExecuteShell(const std::string& command,
                                         bool permission_approved) const {
     const auto request = permission_manager_.EvaluateRisk("shell_exec", command);
@@ -200,6 +256,7 @@ ToolResult ToolDispatcher::ExecuteHistory() const {
 
     ToolResult result;
     if (tasks.empty()) {
+        result.success = true;
         result.output = "No history found.";
         return result;
     }
@@ -207,8 +264,8 @@ ToolResult ToolDispatcher::ExecuteHistory() const {
     std::ostringstream output;
     output << "=== History (" << tasks.size() << " tasks) ===\n";
     for (const auto& task : tasks) {
-        output << "  [" << task.id << "] " << task.input
-               << " → " << agent::ToString(task.status) << "\n";
+        output << "  [" << task.id << "] " << task.input << " → " << agent::ToString(task.status)
+               << "\n";
     }
     result.output = output.str();
     result.success = true;

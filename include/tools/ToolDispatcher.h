@@ -14,6 +14,8 @@ class ToolDispatcher {
     ToolResult ExecuteRead(const std::string& path, bool permission_approved = false) const;
     ToolResult ExecuteWrite(const std::string& path, const std::string& content,
                             bool permission_approved = false) const;
+    ToolResult ExecuteEdit(const std::string& path, const std::string& old_text,
+                           const std::string& new_text, bool permission_approved = false) const;
     ToolResult ExecuteShell(const std::string& command, bool permission_approved = false) const;
 
     ToolResult ExecuteHistory() const;

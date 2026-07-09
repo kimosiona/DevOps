@@ -77,9 +77,7 @@ int TuiApp::Run() {
             if (std::getline(std::cin, answer) && IsApprovedAnswer(answer)) {
                 task = agent_.RunTask(task, true);
             } else {
-                task.status = agent::TaskStatus::Failed;
-                task.need_permission = false;
-                task.error = "Permission denied by user.";
+                task = agent_.DenyPermission(task);
             }
         }
 
@@ -104,10 +102,9 @@ void TuiApp::PrintWelcome() const {
     std::cout << "                " << Color::Cyan << "║\n" << Color::Reset;
     std::cout << Color::Cyan << "╠═══════════════════════════════════════════════════════╣\n"
               << Color::Reset;
-    std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "  " << Color::Yellow << "Tools:" << Color::Yellow
-              << " read | write | shell | history | replay     ";
-    std::cout << "  " << Color::Cyan << "║\n" << Color::Reset;
+    std::cout << Color::Cyan << "║" << Color::Reset << Color::Yellow << "  Tools:" << Color::Reset
+              << " read | write | edit | shell | history | replay" << Color::Cyan << "║\n"
+              << Color::Reset;
     std::cout << Color::Cyan << "║" << Color::Reset;
     std::cout << "  " << Color::Yellow << "Type 'help' for usage info.   ";
     std::cout << "                       " << Color::Cyan << "║\n" << Color::Reset;
@@ -121,6 +118,8 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Green << "read <path>" << Color::Reset << "       Read a file\n";
     std::cout << "  " << Color::Green << "write <path> <text>" << Color::Reset
               << "  Write text to a file\n";
+    std::cout << "  " << Color::Green << "edit <path> <old> => <new>" << Color::Reset
+              << "  Replace text in a file\n";
     std::cout << "  " << Color::Green << "shell <command>" << Color::Reset
               << "   Execute a shell command\n";
     std::cout << "  " << Color::Green << "history" << Color::Reset

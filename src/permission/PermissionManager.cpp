@@ -105,6 +105,18 @@ PermissionRequest PermissionManager::EvaluateRisk(const std::string& action,
         return request;
     }
 
+    if (action == "file_edit") {
+        request.risk_level = RiskLevel::High;
+        if (IsSensitivePath(target)) {
+            request.reason = "Editing a sensitive system path may damage the system.";
+        } else if (!FileExists(target)) {
+            request.reason = "The file to edit does not exist.";
+        } else {
+            request.reason = "Editing changes an existing file.";
+        }
+        return request;
+    }
+
     if (action == "file_delete") {
         request.risk_level = RiskLevel::High;
         request.reason = "Deleting a file is irreversible.";

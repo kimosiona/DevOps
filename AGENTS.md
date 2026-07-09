@@ -36,10 +36,13 @@ The current practical baseline is:
 - `ContextManager` stores user and agent messages.
 - `FileReadTool` reads regular files.
 - `FileWriteTool` writes or appends file content.
+- `FileEditTool` replaces the first matching text in an existing file.
 - `ShellTool` executes shell commands with cross-platform implementations:
   Windows uses `CreateProcessA`; macOS/Linux use POSIX process APIs.
-- `ToolDispatcher` routes `read`, `write`, `shell`, and `run` commands.
+- `ToolDispatcher` routes `read`, `write`, `edit`, `shell`, `run`, `history`,
+  and `replay` commands.
 - `PermissionManager` evaluates file and shell risks before tool execution.
+- `Logger`, `HistoryStorage`, and `ReplayService` record and replay tasks.
 - `CMakeLists.txt` must include every new `.cpp` file that should be compiled.
 - `.clang-format` exists and is based on Google style.
 
@@ -49,9 +52,13 @@ Expected working demo commands:
 read README.md
 write output.txt hello
 read output.txt
+edit output.txt hello => goodbye
+y
 shell pwd
 shell rm -rf temp
 n
+history
+replay task-1
 exit
 ```
 
@@ -63,8 +70,8 @@ Current permission behavior:
 - High risk operations ask for confirmation.
 - Overwriting an existing file, writing sensitive paths, and dangerous shell
   commands such as `rm -rf`, `sudo`, or `chmod` are high risk.
-- `PermissionManager` currently owns the confirmation prompt. A later cleanup
-  should move user interaction toward the TUI layer.
+- `PermissionManager` only evaluates risk. `TuiApp` owns the confirmation
+  prompt, and `Agent` records approved or denied outcomes.
 
 ## Important First Checks
 
@@ -195,18 +202,12 @@ Minimum demo scope:
 
 Current cleanup work before adding larger features:
 
-- Move permission confirmation I/O out of `PermissionManager` and into TUI or a
-  small confirmation callback.
-- Decide whether dangerous shell commands should be blocked by
-  `PermissionManager`, `ShellTool`, or both. Avoid conflicting policy.
 - Move hard-coded permission rules into `config/permissions.json`.
-- Add focused tests or scripted demos for read/write/shell/permission behavior.
+- Expand focused tests for shell timeout and Windows command execution.
 - Update UML docs in `docs/uml` based on the current code, not imagined modules.
 
 After M4 is stable, add:
 
-- `Logger` and `HistoryStorage` so tasks can be reviewed and replayed.
-- A small file edit tool, if the team needs edit operations beyond full writes.
 - Web search, skills, and MCP integration.
 
 ## Review Checklist

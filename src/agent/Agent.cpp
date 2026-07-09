@@ -1,14 +1,14 @@
 #include "agent/Agent.h"
 
-#include "storage/HistoryStorage.h"
 #include <string>
 #include <system_error>
 
 #include "agent/Task.h"
 #include "permission/RiskLevel.h"
+#include "storage/HistoryStorage.h"
 namespace {
 
-std::string Trim(const std::string &text) {
+std::string Trim(const std::string& text) {
     const auto start = text.find_first_not_of(" \t\n\r");
     if (start == std::string::npos) {
         return "";
@@ -67,7 +67,7 @@ std::string ToString(TaskStatus status) {
     return "unknown";
 }
 
-Task Agent::CreateTask(const std::string &input) {
+Task Agent::CreateTask(const std::string& input) {
     Task task;
     task.id = "task-" + std::to_string(next_task_id_++);
     task.input = input;
@@ -104,8 +104,9 @@ Task Agent::RunTask(Task task, bool permission_approved) {
 
     if (input == "help") {
         task.result =
-            "Commands: help, read <file>, write <file> <text>, shell <command>, "
-            "run <command>, exit";
+            "Commands: help, read <file>, write <file> <text>, "
+            "edit <file> <old> => <new>, shell <command>, history, "
+            "replay <task-id>, exit";
         task.status = TaskStatus::Done;
     } else {
         const auto result = tool_dispatcher_.Execute(input, permission_approved);
@@ -139,7 +140,20 @@ Task Agent::RunTask(Task task, bool permission_approved) {
 
     storage_.SaveTask(task);
 
+    return task;
+}
 
+Task Agent::DenyPermission(Task task) {
+    const std::string previous_status = ToString(task.status);
+    task.status = TaskStatus::Failed;
+    task.need_permission = false;
+    task.error = "Permission denied by user.";
+    task.steps.push_back("Permission denied");
+
+    logger_.LogStateChange(task.id, previous_status, ToString(task.status));
+    logger_.LogError(task.id, task.error);
+    context_.AddAgentOutput(task.error);
+    storage_.SaveTask(task);
     return task;
 }
 

@@ -15,6 +15,7 @@ class Agent {
     Agent();
     Task CreateTask(const std::string& input);
     Task RunTask(Task task, bool permission_approved = false);
+    Task DenyPermission(Task task);
 
    private:
     int next_task_id_ = 1;
