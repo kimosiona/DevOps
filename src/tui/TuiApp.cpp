@@ -97,12 +97,16 @@ void TuiApp::PrintWelcome() const {
     using namespace devops::tui;
 
     std::cout << "\n";
-    std::cout << Color::Cyan << "     █████╗  ██████╗ ███████╗███╗   ██╗████████╗\n" << Color::Reset;
-    std::cout << Color::Cyan << "    ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝\n" << Color::Reset;
-    std::cout << Color::Cyan << "    ███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║   \n" << Color::Reset;
-    std::cout << Color::Cyan << "    ██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║   \n" << Color::Reset;
-    std::cout << Color::Cyan << "    ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║   \n" << Color::Reset;
-    std::cout << Color::Cyan << "    ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝   \n" << Color::Reset;
+    std::cout << Color::BrightYellow << "                   ⣡⣾⣿⣿⡿⠿⠆\n" << Color::Reset;
+    std::cout << Color::BrightYellow << "                ⣩⣶⣿⡿⢋⣵⣾⣿⣿⣿⣿⣿⣿⣶⣄\n" << Color::Reset;
+    std::cout << Color::BrightYellow << "                ⣿⣿⡿⢱⣿⣿⣿⣟⣩⡝⣿⣿⣿⣿⣿⣿⣄⢠⣤⣤⣄\n" << Color::Reset;
+    std::cout << Color::BrightYellow << "                ⠈⠉⠀⣿⣿⣿⣿⡿⣿⠚⠻⣟⣩⡝⣿⣿⣿⡎⢿⣿⣿⣷\n" << Color::Reset;
+    std::cout << Color::BrightYellow << "                ⠀⠀⢀⢻⣿⣿⣿⣷⡙⢢⣤⣼⣿⣶⣿⣿⣿⣿⢸⣿⣿⡿\n" << Color::Reset;
+    std::cout << Color::BrightYellow << "                    ⡻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⢨⣿⣿⣧\n" << Color::Reset;
+    std::cout << Color::BrightYellow << "         ⠀⠀⢠⣤⣠⣤⣶⣶⣶⣍⡻⣿⣮⡻⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟⣸⣿⣿⣿\n" << Color::Reset;
+    std::cout << Color::BrightYellow << "           ⠈⠻⢛⣙⡻⣿⣿⣿⣷⣿⣿⣿⣶⣍⡛⠿⣿⣿⣿⣿⣿⠟⠀⠻⠿⠿⠃\n" << Color::Reset;
+    std::cout << Color::BrightYellow << "            ⢠⣿⣿⡷⠙⣿⣿⣿⣿⣿⣿⡿⠻⠿⠷⠶⠬⠉⠉\n" << Color::Reset;
+    std::cout << Color::BrightYellow << "           ⠀⢶⣶⣾⠁⠀⠀⠈⠉⠉⠉\n" << Color::Reset;
     std::cout << "\n";
     std::cout << Color::Gray << "    ───  AI Coding Agent v1.0  ───\n" << Color::Reset;
     std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
