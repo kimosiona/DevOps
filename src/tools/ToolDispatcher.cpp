@@ -4,6 +4,7 @@
 #include <sstream>
 #include <string>
 
+#include "context/ContextManager.h"
 #include "storage/HistoryStorage.h"
 #include "storage/ReplayService.h"
 #include "tools/FileEditTool.h"
@@ -218,6 +219,13 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecuteHistoryClear();
     }
 
+    if (input == "context") {
+        return ExecuteContext();
+    }
+
+    if (input == "context clear") {
+        return ExecuteContextClear();
+    }
     if (input == "skills") {
         ToolResult result;
         std::ostringstream output;
@@ -443,6 +451,31 @@ ToolResult ToolDispatcher::ExecuteHistoryClear() const {
         result.output = "History cleared.";
     } else {
         result.error = "History clear failed.";
+    }
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteContext() const {
+    context::ContextManager context_manager;
+
+    ToolResult result;
+    result.success = context_manager.GetLastError().empty();
+    result.output = context_manager.FormatMessages();
+    if (!result.success) {
+        result.error = result.output;
+    }
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteContextClear() const {
+    context::ContextManager context_manager;
+
+    ToolResult result;
+    result.success = context_manager.Clear();
+    if (result.success) {
+        result.output = "Context cleared.";
+    } else {
+        result.error = "Context clear failed.";
     }
     return result;
 }

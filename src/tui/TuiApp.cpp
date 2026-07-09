@@ -107,7 +107,7 @@ void TuiApp::PrintWelcome() const {
     std::cout << Color::Gray << "    ───  AI Coding Agent v1.0  ───\n" << Color::Reset;
     std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
     std::cout << "\n";
-    std::cout << Color::Yellow << "    read  write  edit  shell  history  replay  help  exit\n" << Color::Reset;
+    std::cout << Color::Yellow << "    read  write  edit  shell  history  context  replay  help  exit\n" << Color::Reset;
     std::cout << "\n";
 }
 
@@ -127,6 +127,10 @@ void TuiApp::PrintHelp() const {
               << " Show one task\n";
     std::cout << "  " << Color::Green << "history clear" << Color::Reset
               << "     Clear task history\n";
+    std::cout << "  " << Color::Green << "context" << Color::Reset
+              << "           Show saved conversation context\n";
+    std::cout << "  " << Color::Green << "context clear" << Color::Reset
+              << "     Clear saved conversation context\n";
     std::cout << "  " << Color::Green << "replay <task-id>" << Color::Reset
               << "  View recorded task\n";
     std::cout << "  " << Color::Green << "rerun <task-id>" << Color::Reset
