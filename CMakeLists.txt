@@ -24,6 +24,8 @@ add_library(devops_core
     src/tools/FileWriteTool.cpp
     src/tools/ShellTool.cpp
     src/tools/ToolDispatcher.cpp
+    src/skills/BuiltinSkills.cpp
+    src/skills/SkillRegistry.cpp
 )
 
 target_include_directories(devops_core PUBLIC include)
