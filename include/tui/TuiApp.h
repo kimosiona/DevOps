@@ -12,6 +12,7 @@ class TuiApp {
 
     void PrintWelcome() const;
     void PrintHelp() const;
+    void PrintHelp(const std::string& command)const;
 };
 
 }  // namespace devops::tui

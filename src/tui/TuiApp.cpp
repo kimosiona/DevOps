@@ -15,6 +15,7 @@ bool IsApprovedAnswer(const std::string& answer) {
 
 }  // namespace
 
+
 namespace devops::tui {
 int TuiApp::Run() {
     (void)Color::EnableVirtualTerminalColors();
@@ -39,6 +40,11 @@ int TuiApp::Run() {
         if (input == "help") {
             PrintHelp();
             continue;
+        }
+        if (input.rfind("help ", 0) == 0) {
+             std::string cmd = input.substr(5);
+             PrintHelp(cmd);
+             continue;
         }
 
         auto task = agent_.CreateTask(input);
@@ -123,7 +129,14 @@ void TuiApp::PrintHelp() const {
               << "   Execute a shell command\n";
     std::cout << "  " << Color::Green << "history" << Color::Reset
               << "           Show task history\n";
-    std::cout << "  " << Color::Green << "replay <task-id>" << Color::Reset << "  Replay a task\n";
+    std::cout << "  " << Color::Green << "history <task-id>" << Color::Reset
+              << " Show one task\n";
+    std::cout << "  " << Color::Green << "history clear" << Color::Reset
+              << "     Clear task history\n";
+    std::cout << "  " << Color::Green << "replay <task-id>" << Color::Reset
+              << "  View recorded task\n";
+    std::cout << "  " << Color::Green << "rerun <task-id>" << Color::Reset
+              << "   Execute task again\n";
     std::cout << "  " << Color::Green << "exit / quit" << Color::Reset
               << "      Quit application\n";
     std::cout << "\n" << Color::Gray << "Examples:" << Color::Reset << "\n";
@@ -131,6 +144,140 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Gray << "shell ls -la\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "history\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "replay task-1\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
+}
+
+void TuiApp::PrintHelp(const std::string& command) const {
+     using namespace devops::tui;
+
+    // 定义每个命令的帮助信息
+    struct HelpEntry {
+        std::string name;
+        std::string usage;
+        std::string description;
+        std::vector<std::string> examples;
+        std::vector<std::string> aliases;
+    };
+
+    std::vector<HelpEntry> help_map={
+        {
+            "read",
+            "read<path>",
+            "Reads the entire content of a file and displays it.",
+            {"read README.md", "read src/tools/ShellTool.cpp"},
+            {"cat"}
+        },
+        {
+            "write",
+            "write <path> <text>",
+            "Writes the given text to a file. Creates the file if it doesn't exist.",
+            {"write output.txt Hello World", "write data.txt 'Hello, AI Agent!'"},
+            {}
+        },
+         {
+            "edit",
+            "edit <path> <old> => <new>",
+            "Replaces the first occurrence of <old> with <new> in the file.",
+            {"edit output.txt hello => goodbye"},
+            {}
+        },
+        {
+            "shell",
+            "shell <command>",
+            "Executes a system shell command and displays the output.",
+            {"shell ls -la", "shell pwd", "shell git status"},
+            {"run"}
+        },
+        {
+            "history",
+            "history",
+            "Shows all recorded tasks. Use 'replay <task-id>' to view details.",
+            {"history"},
+            {}
+        },
+        {
+            "replay",
+            "replay <task-id>",
+            "Displays the full execution log of a previous task.",
+            {"replay task-1", "replay task-42"},
+            {}
+        },
+        {
+            "rerun",
+            "rerun <task-id>",
+            "Re-executes a previous task with the same input.",
+            {"rerun task-1"},
+            {}
+        },
+        {
+            "exit",
+            "exit",
+            "Exits the AI Coding Agent application.",
+            {"exit", "quit"},
+            {"quit"}
+        },
+        {
+            "help",
+            "help [command]",
+            "Shows this help overview or detailed help for a specific command.",
+            {"help", "help read", "help shell"},
+            {}
+        }
+    };
+
+    const HelpEntry* found=nullptr;
+    for(const auto& entry : help_map){
+        if(entry.name == command){
+        found=&entry;
+        break;
+        }
+        for (const auto& alias : entry.aliases) {
+            if (alias == command) {
+                found = &entry;
+                break;
+            }
+        }
+        if (found) break;
+    }
+
+    if (!found) {
+        std::cout << Color::BrightRed << "Unknown command: " << command << Color::Reset << "\n";
+        std::cout << Color::Gray << "Try 'help' to see all available commands." << Color::Reset << "\n";
+        return;
+    }
+
+
+
+    std::cout << "\n";
+    std::cout << Color::BrightGreen << Color::Bold << "  " << found->name << Color::Reset;
+    std::cout << Color::Gray << " - " << found->description << Color::Reset << "\n";
+    std::cout << "\n";
+
+    std::cout << Color::Yellow << "  Usage:" << Color::Reset << "\n";
+    std::cout << "    " << found->usage << "\n";
+    std::cout << "\n";
+
+    std::cout << Color::Yellow << "  Description:" << Color::Reset << "\n";
+    std::cout << "    " << found->description << "\n";
+    std::cout << "\n";
+
+    if (!found->examples.empty()) {
+        std::cout << Color::Yellow << "  Examples:" << Color::Reset << "\n";
+        for (const auto& ex : found->examples) {
+            std::cout << "    " << Color::Gray << ex << Color::Reset << "\n";
+        }
+        std::cout << "\n";
+    }
+
+    if (!found->aliases.empty()) {
+        std::cout << Color::Yellow << "  Aliases:" << Color::Reset << "\n";
+        std::cout << "    ";
+        for (size_t i = 0; i < found->aliases.size(); ++i) {
+            std::cout << found->aliases[i];
+            if (i + 1 < found->aliases.size()) std::cout << ", ";
+        }
+        std::cout << "\n\n";
+    }
 }
 
 }  // namespace devops::tui
