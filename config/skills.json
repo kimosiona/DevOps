@@ -11,6 +11,30 @@
       "description": "Run a safe shell command after permission checks.",
       "enabled": true,
       "command": "builtin:shell"
+    },
+    {
+      "name": "build_project",
+      "description": "Configure and build the project.",
+      "enabled": true,
+      "command": "builtin:build_project"
+    },
+    {
+      "name": "format_code",
+      "description": "Format project source code.",
+      "enabled": false,
+      "command": "builtin:format_code"
+    },
+    {
+      "name": "run_tests",
+      "description": "Run the tests.",
+      "enabled": true,
+      "command": "builtin:run_tests"
+    },
+    {
+      "name": "git_status",
+      "description": "Show the current Git status.",
+      "enabled": false,
+      "command": "builtin:git_status"
     }
   ]
 }

@@ -15,7 +15,13 @@ SkillRegistry::SkillRegistry() {
         "builtin:file_summary", "Read a local source or document file.", "read "));
     RegisterExecutor(std::make_unique<CommandSkillExecutor>(
         "builtin:shell", "Run a shell command through permission checks.", "shell "));
-
+    RegisterExecutor(
+        std::make_unique<CommandSkillExecutor>("builtin:run_tests", "Run project tests.",
+                                               "shell ctest --test-dir build --output-on-failure"));
+    RegisterExecutor(std::make_unique<CommandSkillExecutor>(
+        "builtin:format_code", "Format project source code.", "shell ./scripts/format.sh"));
+    RegisterExecutor(std::make_unique<CommandSkillExecutor>(
+        "builtin:git_status", "Show the current Git status.", "shell git status --short --branch"));
     const std::vector<std::string> paths = {
         "config/skills.json",
         "../config/skills.json",
@@ -124,17 +130,20 @@ SkillInvocation SkillRegistry::Invoke(const std::string& name, const std::string
 
     if (skill == nullptr) {
         result.error = "Unknown skill: " + name;
+        result.success = false;
         return result;
     }
 
     if (!skill->enabled) {
         result.error = "Skill is disabled: " + skill->name;
+        result.success = false;
         return result;
     }
 
     const auto executor = executors_.find(skill->command);
     if (executor == executors_.end()) {
         result.error = "No executor registered for: " + skill->command;
+        result.success = false;
         return result;
     }
 
