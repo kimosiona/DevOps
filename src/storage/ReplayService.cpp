@@ -18,7 +18,7 @@ ReplayResult ReplayService::ReplayTask(const std::string& task_id) const {
     }
 
     std::ostringstream output;
-    output << "=== Replay: " << task.id << " ===\n";
+    output << "=== View-only replay: " << task.id << " ===\n";
     output << "Input: " << task.input << "\n";
     output << "Status: " << agent::ToString(task.status) << "\n";
 

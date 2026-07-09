@@ -66,6 +66,13 @@ void Logger::LogToolResult(const std::string& task_id, const std::string& summar
     Log(task_id, success ? "tool_success" : "tool_failure", summary);
 }
 
+void Logger::LogToolExecution(const std::string& task_id, const std::string& tool_name,
+                              const std::string& params, long long duration_ms) {
+    Log(task_id, "tool_execution",
+        "tool=" + tool_name + ", params=" + params +
+            ", duration_ms=" + std::to_string(duration_ms));
+}
+
 void Logger::LogPermissionRequired(const std::string& task_id, const std::string& action,
                                    const std::string& target, const std::string& risk,
                                    const std::string& reason) {

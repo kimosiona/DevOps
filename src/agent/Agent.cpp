@@ -106,7 +106,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         task.result =
             "Commands: help, read <file>, write <file> <text>, "
             "edit <file> <old> => <new>, shell <command>, history, "
-            "replay <task-id>, exit";
+            "history <task-id>, history clear, replay <task-id>, rerun <task-id>, exit";
         task.status = TaskStatus::Done;
     } else {
         const auto result = tool_dispatcher_.Execute(input, permission_approved);
@@ -126,6 +126,14 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         } else {
             task.error = result.error;
             task.status = TaskStatus::Failed;
+        }
+
+        if (result.has_tool_execution) {
+            logger_.LogToolExecution(task.id, result.tool_name, result.tool_params,
+                                     result.duration_ms);
+            task.steps.push_back("Tool executed: " + result.tool_name + " (" +
+                                 result.tool_params + ", duration_ms=" +
+                                 std::to_string(result.duration_ms) + ")");
         }
     }
 

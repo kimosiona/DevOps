@@ -11,5 +11,9 @@ struct ToolResult {
     permission::PermissionRequest permission_request;
     std::string output;
     std::string error;
+    bool has_tool_execution = false;
+    std::string tool_name;
+    std::string tool_params;
+    long long duration_ms = 0;
 };
 }  // namespace devops::tools
