@@ -4,7 +4,6 @@
 #include <iterator>
 #include <memory>
 #include <regex>
-#include <unordered_set>
 #include <utility>
 
 #include "skills/BuiltinSkills.h"
@@ -16,7 +15,13 @@ SkillRegistry::SkillRegistry() {
         "builtin:file_summary", "Read a local source or document file.", "read "));
     RegisterExecutor(std::make_unique<CommandSkillExecutor>(
         "builtin:shell", "Run a shell command through permission checks.", "shell "));
-
+    RegisterExecutor(
+        std::make_unique<CommandSkillExecutor>("builtin:run_tests", "Run project tests.",
+                                               "shell ctest --test-dir build --output-on-failure"));
+    RegisterExecutor(std::make_unique<CommandSkillExecutor>(
+        "builtin:format_code", "Format project source code.", "shell ./scripts/format.sh"));
+    RegisterExecutor(std::make_unique<CommandSkillExecutor>(
+        "builtin:git_status", "Show the current Git status.", "shell git status --short --branch"));
     const std::vector<std::string> paths = {
         "config/skills.json",
         "../config/skills.json",
