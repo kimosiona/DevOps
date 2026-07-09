@@ -4,13 +4,14 @@
 #include <sstream>
 #include <string>
 
+#include "context/ContextManager.h"
 #include "storage/HistoryStorage.h"
 #include "storage/ReplayService.h"
 #include "tools/FileEditTool.h"
 #include "tools/FileReadTool.h"
 #include "tools/FileWriteTool.h"
 #include "tools/ShellTool.h"
-
+#include "tools/ToolResult.h"
 namespace {
 
 std::string Trim(const std::string& text) {
@@ -137,6 +138,23 @@ bool TryParseHistoryDetailCommand(const std::string& input, std::string& task_id
     return !task_id.empty() && task_id != "clear";
 }
 
+bool TryParseSkillCommand(const std::string& input, std::string& name, std::string& arguments) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "skill ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    std::istringstream stream(trimmed.substr(prefix.size()));
+    stream >> name;
+
+    std::getline(stream, arguments);
+    arguments = Trim(arguments);
+
+    return !name.empty();
+}
+
 devops::tools::ToolResult NeedPermissionResult(
     const devops::permission::PermissionRequest& request) {
     devops::tools::ToolResult result;
@@ -201,6 +219,50 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecuteHistoryClear();
     }
 
+    if (input == "context") {
+        return ExecuteContext();
+    }
+
+    if (input == "context clear") {
+        return ExecuteContextClear();
+    }
+    if (input == "skills") {
+        ToolResult result;
+        std::ostringstream output;
+
+        for (const auto& skill : skill_registry_.List()) {
+            if (skill.enabled) {
+                output << skill.name << " - " << skill.description << "\n";
+            }
+        }
+
+        result.success = true;
+        result.output = output.str();
+        return result;
+    }
+
+    std::string skill_name;
+    std::string skill_arguments;
+
+    if (TryParseSkillCommand(input, skill_name, skill_arguments)) {
+        const auto invocation = skill_registry_.Invoke(skill_name, skill_arguments);
+
+        if (!invocation.success) {
+            ToolResult result;
+            result.error = invocation.error;
+            return result;
+        }
+
+        ToolResult result = Execute(invocation.command, permission_approved);
+
+        if (!result.need_permission) {
+            result.has_tool_execution = true;
+            result.tool_name = "Skill:" + skill_name;
+            result.tool_params = skill_arguments;
+        }
+
+        return result;
+    }
     if (TryParseHistoryDetailCommand(input, task_id)) {
         return ExecuteHistoryDetail(task_id);
     }
@@ -277,9 +339,8 @@ ToolResult ToolDispatcher::ExecuteWrite(const std::string& path, const std::stri
     } else {
         result.error = "FileWriteTool failed: " + write_result.error;
     }
-    MarkExecution(result, "FileWriteTool", "path=" + path + ", bytes=" +
-                                              std::to_string(content.size()),
-                  started_at);
+    MarkExecution(result, "FileWriteTool",
+                  "path=" + path + ", bytes=" + std::to_string(content.size()), started_at);
     return result;
 }
 
@@ -394,6 +455,31 @@ ToolResult ToolDispatcher::ExecuteHistoryClear() const {
     return result;
 }
 
+ToolResult ToolDispatcher::ExecuteContext() const {
+    context::ContextManager context_manager;
+
+    ToolResult result;
+    result.success = context_manager.GetLastError().empty();
+    result.output = context_manager.FormatMessages();
+    if (!result.success) {
+        result.error = result.output;
+    }
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteContextClear() const {
+    context::ContextManager context_manager;
+
+    ToolResult result;
+    result.success = context_manager.Clear();
+    if (result.success) {
+        result.output = "Context cleared.";
+    } else {
+        result.error = "Context clear failed.";
+    }
+    return result;
+}
+
 ToolResult ToolDispatcher::ExecuteReplay(const std::string& task_id) const {
     storage::ReplayService replay_service;
     const auto replay_result = replay_service.ReplayTask(task_id);
@@ -405,7 +491,8 @@ ToolResult ToolDispatcher::ExecuteReplay(const std::string& task_id) const {
     return result;
 }
 
-ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id, bool permission_approved) const {
+ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id,
+                                        bool permission_approved) const {
     storage::Storage storage;
     agent::Task task;
 
@@ -422,11 +509,11 @@ ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id, bool permiss
 
     result = rerun_result;
     if (rerun_result.success) {
-        result.output = "=== Re-run " + task.id + " ===\nOriginal input: " + task.input +
-                        "\n\n" + rerun_result.output;
+        result.output = "=== Re-run " + task.id + " ===\nOriginal input: " + task.input + "\n\n" +
+                        rerun_result.output;
     } else {
-        result.error = "Re-run " + task.id + " failed for input: " + task.input + "\n" +
-                       rerun_result.error;
+        result.error =
+            "Re-run " + task.id + " failed for input: " + task.input + "\n" + rerun_result.error;
     }
     return result;
 }

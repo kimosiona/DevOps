@@ -3,6 +3,7 @@
 #include <string>
 
 #include "permission/PermissionManager.h"
+#include "skills/SkillRegistry.h"
 #include "tools/ToolResult.h"
 
 namespace devops::tools {
@@ -21,8 +22,12 @@ class ToolDispatcher {
     ToolResult ExecuteHistory() const;
     ToolResult ExecuteHistoryDetail(const std::string& task_id) const;
     ToolResult ExecuteHistoryClear() const;
+    ToolResult ExecuteContext() const;
+    ToolResult ExecuteContextClear() const;
     ToolResult ExecuteReplay(const std::string& task_id) const;
     ToolResult ExecuteRerun(const std::string& task_id, bool permission_approved = false) const;
+
+    skills::SkillRegistry skill_registry_;
     permission::PermissionManager permission_manager_;
 };
 
