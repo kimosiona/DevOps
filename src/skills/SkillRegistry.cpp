@@ -1,11 +1,9 @@
 #include "skills/SkillRegistry.h"
 
-#include <cstddef>
 #include <fstream>
 #include <iterator>
 #include <regex>
-#include <string>
-#include <vector>
+#include <utility>
 
 namespace devops::skills {
 SkillRegistry::SkillRegistry() {
@@ -85,5 +83,36 @@ const Skill* SkillRegistry::Find(const std::string& name) const {
         }
     }
     return nullptr;
+}
+
+SkillInvocation SkillRegistry::Invoke(const std::string& name, const std::string& arguments) const {
+    SkillInvocation result;
+
+    const Skill* skill = Find(name);
+
+    if (skill == nullptr) {
+        result.error = "Unknown";
+        return result;
+    }
+
+    if (!skill->enabled) {
+        result.error = "Skill is disabled: " + skill->name;
+        return result;
+    }
+
+    if (arguments.empty()) {
+        result.error = "No arguments provided";
+        return result;
+    }
+
+    if (skill->command == "builtin:file_summary") {
+        result.command = "read " + arguments;
+    } else {
+        result.error = "Unsupported skill: " + skill->command;
+        return result;
+    }
+
+    result.success = true;
+    return result;
 }
 }  // namespace devops::skills
