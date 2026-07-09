@@ -1,5 +1,7 @@
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 #include "agent/Agent.h"
@@ -19,6 +21,13 @@ void Check(bool condition, const std::string& message) {
         std::cerr << "FAIL: " << message << '\n';
         ++failures;
     }
+}
+
+std::string ReadTextFile(const std::string& path) {
+    std::ifstream file(path);
+    std::ostringstream content;
+    content << file.rdbuf();
+    return content.str();
 }
 
 }  // namespace
@@ -75,11 +84,54 @@ int main() {
     stored_task.steps = {"Task created", "Running task"};
     Check(storage.SaveTask(stored_task), "history should save a task");
 
+    const auto history = dispatcher.Execute("history");
+    Check(history.success, "history should list saved tasks");
+    Check(history.output.find("task-42") != std::string::npos,
+          "history list should include task id");
+    Check(history.output.find("status=done") != std::string::npos,
+          "history list should include task status");
+    Check(history.output.find("input=read flow.txt") != std::string::npos,
+          "history list should include task input");
+
+    const auto history_detail = dispatcher.Execute("history task-42");
+    Check(history_detail.success, "history detail should load a single task");
+    Check(history_detail.output.find("=== Task: task-42 ===") != std::string::npos,
+          "history detail should show a task header");
+    Check(history_detail.output.find("stored result") != std::string::npos,
+          "history detail should include the stored result");
+
     devops::storage::ReplayService replay_service;
     const auto replay = replay_service.ReplayTask("task-42");
     Check(replay.success, "replay should find a saved task");
     Check(replay.output.find("stored result") != std::string::npos,
           "replay should include the saved result");
+    Check(replay.output.find("View-only replay") != std::string::npos,
+          "replay should be labeled as view-only");
+
+    const auto rerun = dispatcher.Execute("rerun task-42");
+    Check(rerun.success, "rerun should execute the original task input");
+    Check(rerun.output.find("Re-run task-42") != std::string::npos,
+          "rerun output should identify the source task");
+    Check(rerun.output.find("FileReadTool read: flow.txt") != std::string::npos,
+          "rerun should include fresh execution output");
+
+    const auto clear_history = dispatcher.Execute("history clear");
+    Check(clear_history.success, "history clear should succeed");
+    Check(dispatcher.Execute("history").output == "No history found.",
+          "history should be empty after clearing");
+
+    devops::agent::Agent logging_agent;
+    auto logged_task = logging_agent.CreateTask("read flow.txt");
+    logged_task = logging_agent.RunTask(logged_task);
+    const auto execution_log = ReadTextFile("logs/execution.log");
+    Check(execution_log.find("\"type\":\"tool_execution\"") != std::string::npos,
+          "execution log should record tool execution events");
+    Check(execution_log.find("tool=FileReadTool") != std::string::npos,
+          "execution log should record tool name");
+    Check(execution_log.find("params=path=flow.txt") != std::string::npos,
+          "execution log should record tool parameters");
+    Check(execution_log.find("duration_ms=") != std::string::npos,
+          "execution log should record execution duration");
 
     devops::agent::Agent agent;
     auto denied_task = agent.CreateTask("shell rm -rf temp");

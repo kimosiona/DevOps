@@ -12,6 +12,8 @@ class Logger {
     void LogUserInput(const std::string& task_id, const std::string& input);
     void LogStateChange(const std::string& task_id, const std::string& from, const std::string& to);
     void LogToolResult(const std::string& task_id, const std::string& summary, bool success);
+    void LogToolExecution(const std::string& task_id, const std::string& tool_name,
+                          const std::string& params, long long duration_ms);
     void LogPermissionRequired(const std::string& task_id, const std::string& action,
                                const std::string& target, const std::string& risk,
                                const std::string& reason);
