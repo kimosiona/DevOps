@@ -226,6 +226,7 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
     if (input == "context clear") {
         return ExecuteContextClear();
     }
+
     if (input == "skills") {
         ToolResult result;
         std::ostringstream output;
@@ -263,6 +264,7 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
 
         return result;
     }
+
     if (TryParseHistoryDetailCommand(input, task_id)) {
         return ExecuteHistoryDetail(task_id);
     }
