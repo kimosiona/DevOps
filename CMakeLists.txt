@@ -6,6 +6,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+add_compile_options(/utf-8)
+
 add_executable(devops_app
     src/main.cpp
     src/agent/Agent.cpp
@@ -20,6 +22,7 @@ add_executable(devops_app
     src/logging/Logger.cpp
     src/logging/ExecutionLog.cpp
     src/storage/HistoryStorage.cpp
+    src/storage/ReplayService.cpp
 )
 
 target_include_directories(devops_app
