@@ -35,6 +35,7 @@ bool IsContextCommand(const std::string& input) {
     return trimmed == "context" || trimmed == "context clear";
 }
 
+<<<<<<< HEAD
 bool TryParseRerunCommand(const std::string& input, std::string& task_id) {
     const std::string trimmed = Trim(input);
     const std::string prefix = "rerun ";
@@ -67,6 +68,8 @@ std::string BuildRerunOutput(const devops::agent::Task& source_task,
            "\n\n" + output;
 }
 
+=======
+>>>>>>> e7df8ae (多轮对话上下文的持久化)
 }  // namespace
 
 namespace devops::agent {
@@ -111,11 +114,15 @@ Task Agent::CreateTask(const std::string& input) {
     task.status = TaskStatus::Waiting;
     task.steps.push_back("Task created");
 
+<<<<<<< HEAD
     Task context_rerun_source;
     const bool is_context_rerun =
         TryLoadContextRerunCommand(input, storage_, context_rerun_source);
 
     if (!IsContextCommand(input) && !is_context_rerun) {
+=======
+    if (!IsContextCommand(input)) {
+>>>>>>> e7df8ae (多轮对话上下文的持久化)
         context_.AddUserInput(input);
     }
 
@@ -172,6 +179,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             task.error = "Context clear failed.";
             task.status = TaskStatus::Failed;
         }
+<<<<<<< HEAD
     } else if (is_context_rerun) {
         const std::string source_input = Trim(context_rerun_source.input);
         if (source_input == "context") {
@@ -195,6 +203,8 @@ Task Agent::RunTask(Task task, bool permission_approved) {
                 task.status = TaskStatus::Failed;
             }
         }
+=======
+>>>>>>> e7df8ae (多轮对话上下文的持久化)
     } else {
         const auto result = tool_dispatcher_.Execute(input, permission_approved);
 
@@ -224,7 +234,11 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         }
     }
 
+<<<<<<< HEAD
     const bool should_record_context = !IsContextCommand(input) && !is_context_rerun;
+=======
+    const bool should_record_context = !IsContextCommand(input);
+>>>>>>> e7df8ae (多轮对话上下文的持久化)
     if (task.status == TaskStatus::Done && should_record_context) {
         context_.AddAgentOutput(task.result);
         logger_.LogToolResult(task.id, task.result, true);

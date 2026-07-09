@@ -219,7 +219,6 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecuteHistoryClear();
     }
 
-<<<<<<< HEAD
     if (input == "skills") {
         ToolResult result;
         std::ostringstream output;
@@ -257,7 +256,7 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
 
         return result;
     }
-=======
+
     if (input == "context") {
         return ExecuteContext();
     }
@@ -266,7 +265,6 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecuteContextClear();
     }
 
->>>>>>> e7df8ae (多轮对话上下文的持久化)
     if (TryParseHistoryDetailCommand(input, task_id)) {
         return ExecuteHistoryDetail(task_id);
     }

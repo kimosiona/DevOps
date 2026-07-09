@@ -116,8 +116,12 @@ void TuiApp::PrintWelcome() const {
     std::cout << Color::Gray << "    ───  AI Coding Agent v1.0  ───\n" << Color::Reset;
     std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
     std::cout << "\n";
+<<<<<<< HEAD
     std::cout << Color::Yellow << "    read  write  edit  shell  history  replay  help  exit\n"
               << Color::Reset;
+=======
+    std::cout << Color::Yellow << "    read  write  edit  shell  history  context  replay  help  exit\n" << Color::Reset;
+>>>>>>> e7df8ae (多轮对话上下文的持久化)
     std::cout << "\n";
 }
 

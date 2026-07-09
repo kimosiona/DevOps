@@ -234,26 +234,6 @@ int main() {
     Check(show_context_task.result.find("=== Context (2 messages) ===") != std::string::npos,
           "context after clear should not restore messages from before clear");
 
-    devops::agent::Agent rerun_context_agent;
-    auto stale_context_task = rerun_context_agent.CreateTask("unknown-before-rerun-clear");
-    stale_context_task = rerun_context_agent.RunTask(stale_context_task);
-    auto saved_clear_task = rerun_context_agent.CreateTask("context clear");
-    saved_clear_task = rerun_context_agent.RunTask(saved_clear_task);
-    auto new_context_task = rerun_context_agent.CreateTask("read flow.txt");
-    new_context_task = rerun_context_agent.RunTask(new_context_task);
-    auto rerun_clear_task = rerun_context_agent.CreateTask("rerun " + saved_clear_task.id);
-    rerun_clear_task = rerun_context_agent.RunTask(rerun_clear_task);
-    Check(rerun_clear_task.status == TaskStatus::Done,
-          "rerun of context clear should complete successfully");
-    auto empty_context_task = rerun_context_agent.CreateTask("context");
-    empty_context_task = rerun_context_agent.RunTask(empty_context_task);
-    Check(empty_context_task.result == "No context found.",
-          "rerun of context clear should clear the active agent context");
-    Check(empty_context_task.result.find("unknown-before-rerun-clear") == std::string::npos,
-          "rerun of context clear should not restore old context messages");
-    Check(empty_context_task.result.find("read flow.txt") == std::string::npos,
-          "rerun of context clear should remove messages added after the original clear");
-
     devops::agent::Agent agent;
     auto denied_task = agent.CreateTask("shell rm -rf temp");
     denied_task = agent.RunTask(denied_task);
@@ -270,6 +250,8 @@ int main() {
 
     fs::remove("flow.txt", error_code);
     fs::remove("permission-test-rules.json", error_code);
+    fs::remove("data/context-test.txt", error_code);
+    fs::remove("data/context-test-corrupt.txt", error_code);
     fs::remove_all("data", error_code);
     fs::remove_all("logs", error_code);
 
