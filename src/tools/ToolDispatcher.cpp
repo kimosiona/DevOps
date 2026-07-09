@@ -1,12 +1,15 @@
 #include "tools/ToolDispatcher.h"
 
+#include <chrono>
 #include <sstream>
 #include <string>
 
+#include "storage/HistoryStorage.h"
+#include "storage/ReplayService.h"
+#include "tools/FileEditTool.h"
 #include "tools/FileReadTool.h"
 #include "tools/FileWriteTool.h"
 #include "tools/ShellTool.h"
-#include "storage/HistoryStorage.h"
 
 namespace {
 
@@ -51,6 +54,35 @@ bool TryParseWriteCommand(const std::string& input, std::string& path, std::stri
     return !content.empty();
 }
 
+bool TryParseEditCommand(const std::string& input, std::string& path, std::string& old_text,
+                         std::string& new_text) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "edit ";
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    std::istringstream stream(trimmed.substr(prefix.size()));
+    stream >> path;
+    if (path.empty()) {
+        return false;
+    }
+
+    std::string replacement;
+    std::getline(stream, replacement);
+    replacement = Trim(replacement);
+
+    const std::string delimiter = " => ";
+    const std::size_t delimiter_position = replacement.find(delimiter);
+    if (delimiter_position == std::string::npos) {
+        return false;
+    }
+
+    old_text = Trim(replacement.substr(0, delimiter_position));
+    new_text = Trim(replacement.substr(delimiter_position + delimiter.size()));
+    return !old_text.empty();
+}
+
 bool TryParseShellCommand(const std::string& input, std::string& command) {
     const std::string trimmed = Trim(input);
     const std::string shell_prefix = "shell ";
@@ -69,6 +101,42 @@ bool TryParseShellCommand(const std::string& input, std::string& command) {
     return false;
 }
 
+bool TryParseReplayCommand(const std::string& input, std::string& task_id) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "replay ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    task_id = Trim(trimmed.substr(prefix.size()));
+    return !task_id.empty();
+}
+
+bool TryParseRerunCommand(const std::string& input, std::string& task_id) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "rerun ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    task_id = Trim(trimmed.substr(prefix.size()));
+    return !task_id.empty();
+}
+
+bool TryParseHistoryDetailCommand(const std::string& input, std::string& task_id) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "history ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    task_id = Trim(trimmed.substr(prefix.size()));
+    return !task_id.empty() && task_id != "clear";
+}
+
 devops::tools::ToolResult NeedPermissionResult(
     const devops::permission::PermissionRequest& request) {
     devops::tools::ToolResult result;
@@ -76,6 +144,45 @@ devops::tools::ToolResult NeedPermissionResult(
     result.permission_request = request;
     result.error = "Permission required: " + request.reason;
     return result;
+}
+
+void MarkExecution(devops::tools::ToolResult& result, const std::string& tool_name,
+                   const std::string& params,
+                   const std::chrono::steady_clock::time_point& started_at) {
+    const auto elapsed = std::chrono::steady_clock::now() - started_at;
+    result.has_tool_execution = true;
+    result.tool_name = tool_name;
+    result.tool_params = params;
+    result.duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+}
+
+std::string FirstLine(const std::string& text) {
+    const auto newline = text.find_first_of("\r\n");
+    return newline == std::string::npos ? text : text.substr(0, newline);
+}
+
+std::string BuildTaskDetail(const devops::agent::Task& task, const std::string& title) {
+    std::ostringstream output;
+    output << "=== " << title << ": " << task.id << " ===\n";
+    output << "Input: " << task.input << "\n";
+    output << "Status: " << devops::agent::ToString(task.status) << "\n";
+
+    if (!task.result.empty()) {
+        output << "Result:\n" << task.result << "\n";
+    }
+
+    if (!task.error.empty()) {
+        output << "Error:\n" << task.error << "\n";
+    }
+
+    if (!task.steps.empty()) {
+        output << "Steps:\n";
+        for (const auto& step : task.steps) {
+            output << "  - " << step << "\n";
+        }
+    }
+
+    return output.str();
 }
 
 }  // namespace
@@ -86,8 +193,25 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
     std::string path;
 
     if (input == "history") {
-    return ExecuteHistory();
-}
+        return ExecuteHistory();
+    }
+
+    std::string task_id;
+    if (input == "history clear") {
+        return ExecuteHistoryClear();
+    }
+
+    if (TryParseHistoryDetailCommand(input, task_id)) {
+        return ExecuteHistoryDetail(task_id);
+    }
+
+    if (TryParseReplayCommand(input, task_id)) {
+        return ExecuteReplay(task_id);
+    }
+
+    if (TryParseRerunCommand(input, task_id)) {
+        return ExecuteRerun(task_id, permission_approved);
+    }
 
     if (TryParseReadCommand(input, path)) {
         return ExecuteRead(path, permission_approved);
@@ -96,6 +220,12 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
     std::string content;
     if (TryParseWriteCommand(input, path, content)) {
         return ExecuteWrite(path, content, permission_approved);
+    }
+
+    std::string old_text;
+    std::string new_text;
+    if (TryParseEditCommand(input, path, old_text, new_text)) {
+        return ExecuteEdit(path, old_text, new_text, permission_approved);
     }
 
     std::string command;
@@ -114,6 +244,7 @@ ToolResult ToolDispatcher::ExecuteRead(const std::string& path, bool permission_
         return NeedPermissionResult(request);
     }
 
+    const auto started_at = std::chrono::steady_clock::now();
     FileReadTool file_read_tool;
     const auto read_result = file_read_tool.Read(path);
 
@@ -124,6 +255,7 @@ ToolResult ToolDispatcher::ExecuteRead(const std::string& path, bool permission_
     } else {
         result.error = "FileReadTool failed: " + read_result.error;
     }
+    MarkExecution(result, "FileReadTool", "path=" + path, started_at);
     return result;
 }
 
@@ -134,6 +266,7 @@ ToolResult ToolDispatcher::ExecuteWrite(const std::string& path, const std::stri
         return NeedPermissionResult(request);
     }
 
+    const auto started_at = std::chrono::steady_clock::now();
     FileWriteTool file_write_tool;
     const auto write_result = file_write_tool.Write(path, content);
 
@@ -144,6 +277,33 @@ ToolResult ToolDispatcher::ExecuteWrite(const std::string& path, const std::stri
     } else {
         result.error = "FileWriteTool failed: " + write_result.error;
     }
+    MarkExecution(result, "FileWriteTool", "path=" + path + ", bytes=" +
+                                              std::to_string(content.size()),
+                  started_at);
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteEdit(const std::string& path, const std::string& old_text,
+                                       const std::string& new_text,
+                                       bool permission_approved) const {
+    const auto request = permission_manager_.EvaluateRisk("file_edit", path);
+    if (!permission_manager_.IsAutoApproved(request) && !permission_approved) {
+        return NeedPermissionResult(request);
+    }
+
+    const auto started_at = std::chrono::steady_clock::now();
+    FileEditTool file_edit_tool;
+    const auto edit_result = file_edit_tool.Replace(path, old_text, new_text);
+
+    ToolResult result;
+    result.success = edit_result.success;
+    if (edit_result.success) {
+        result.output = "FileEditTool updated: " + path;
+    } else {
+        result.error = "FileEditTool failed: " + edit_result.error;
+    }
+    MarkExecution(result, "FileEditTool",
+                  "path=" + path + ", old=" + old_text + ", new=" + new_text, started_at);
     return result;
 }
 
@@ -154,6 +314,7 @@ ToolResult ToolDispatcher::ExecuteShell(const std::string& command,
         return NeedPermissionResult(request);
     }
 
+    const auto started_at = std::chrono::steady_clock::now();
     ShellTool shell_tool;
     const auto shell_result = shell_tool.Execute(command);
 
@@ -172,6 +333,7 @@ ToolResult ToolDispatcher::ExecuteShell(const std::string& command,
             result.error += "\n" + shell_result.errorOutput;
         }
     }
+    MarkExecution(result, "ShellTool", "command=" + command, started_at);
     return result;
 }
 
@@ -181,6 +343,7 @@ ToolResult ToolDispatcher::ExecuteHistory() const {
 
     ToolResult result;
     if (tasks.empty()) {
+        result.success = true;
         result.output = "No history found.";
         return result;
     }
@@ -188,19 +351,84 @@ ToolResult ToolDispatcher::ExecuteHistory() const {
     std::ostringstream output;
     output << "=== History (" << tasks.size() << " tasks) ===\n";
     for (const auto& task : tasks) {
-        output << "  [" << task.id << "] " << task.input
-               << " → " << agent::ToString(task.status) << "\n";
+        output << "  [" << task.id << "] status=" << agent::ToString(task.status)
+               << " input=" << task.input;
+        if (!task.result.empty()) {
+            output << " result=" << FirstLine(task.result);
+        }
+        if (!task.error.empty()) {
+            output << " error=" << FirstLine(task.error);
+        }
+        output << " steps=" << task.steps.size() << "\n";
     }
     result.output = output.str();
     result.success = true;
     return result;
 }
 
+ToolResult ToolDispatcher::ExecuteHistoryDetail(const std::string& task_id) const {
+    storage::Storage storage;
+    agent::Task task;
 
+    ToolResult result;
+    if (!storage.LoadTask(task_id, task)) {
+        result.error = "History detail failed: task not found: " + task_id;
+        return result;
+    }
 
+    result.success = true;
+    result.output = BuildTaskDetail(task, "Task");
+    return result;
+}
 
+ToolResult ToolDispatcher::ExecuteHistoryClear() const {
+    storage::Storage storage;
 
+    ToolResult result;
+    result.success = storage.ClearHistory();
+    if (result.success) {
+        result.output = "History cleared.";
+    } else {
+        result.error = "History clear failed.";
+    }
+    return result;
+}
 
+ToolResult ToolDispatcher::ExecuteReplay(const std::string& task_id) const {
+    storage::ReplayService replay_service;
+    const auto replay_result = replay_service.ReplayTask(task_id);
 
+    ToolResult result;
+    result.success = replay_result.success;
+    result.output = replay_result.output;
+    result.error = replay_result.error;
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id, bool permission_approved) const {
+    storage::Storage storage;
+    agent::Task task;
+
+    ToolResult result;
+    if (!storage.LoadTask(task_id, task)) {
+        result.error = "Re-run failed: task not found: " + task_id;
+        return result;
+    }
+
+    const auto rerun_result = Execute(task.input, permission_approved);
+    if (rerun_result.need_permission) {
+        return rerun_result;
+    }
+
+    result = rerun_result;
+    if (rerun_result.success) {
+        result.output = "=== Re-run " + task.id + " ===\nOriginal input: " + task.input +
+                        "\n\n" + rerun_result.output;
+    } else {
+        result.error = "Re-run " + task.id + " failed for input: " + task.input + "\n" +
+                       rerun_result.error;
+    }
+    return result;
+}
 
 }  // namespace devops::tools

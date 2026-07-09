@@ -39,7 +39,9 @@ ToolResult
 ```text
 ToolDispatcher
 - execute(input) -> ToolResult
-- supports: read <path>, write <path> <text>, shell <command>, run <command>
+- supports: read <path>, write <path> <text>
+- supports: edit <path> <old> => <new>
+- supports: shell <command>, run <command>, history, replay <task-id>
 - calls PermissionManager before executing concrete tools
 ```
 
@@ -83,7 +85,7 @@ PermissionDecision
 
 - low / medium: 自动通过。
 - high: 需要用户确认。
-- 覆盖已有文件、敏感路径写入、危险 shell 命令按 high 处理。
+- 覆盖或编辑已有文件、敏感路径写入、危险 shell 命令按 high 处理。
 
 ## Log Event
 

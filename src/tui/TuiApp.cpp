@@ -77,9 +77,7 @@ int TuiApp::Run() {
             if (std::getline(std::cin, answer) && IsApprovedAnswer(answer)) {
                 task = agent_.RunTask(task, true);
             } else {
-                task.status = agent::TaskStatus::Failed;
-                task.need_permission = false;
-                task.error = "Permission denied by user.";
+                task = agent_.DenyPermission(task);
             }
         }
 
@@ -96,23 +94,21 @@ int TuiApp::Run() {
 }
 
 void TuiApp::PrintWelcome() const {
-    std::cout << Color::Cyan << "╔═══════════════════════════════════════════════════════╗\n"
-              << Color::Reset;
-    std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "               " << Color::BrightGreen << Color::Bold
-              << "AI Coding Agent v0.2    " << Color::Reset;
-    std::cout << "                " << Color::Cyan << "║\n" << Color::Reset;
-    std::cout << Color::Cyan << "╠═══════════════════════════════════════════════════════╣\n"
-              << Color::Reset;
-    std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "  " << Color::Yellow << "Tools:" << Color::Yellow
-              << " read | write | shell | history | replay     ";
-    std::cout << "  " << Color::Cyan << "║\n" << Color::Reset;
-    std::cout << Color::Cyan << "║" << Color::Reset;
-    std::cout << "  " << Color::Yellow << "Type 'help' for usage info.   ";
-    std::cout << "                       " << Color::Cyan << "║\n" << Color::Reset;
-    std::cout << Color::Cyan << "╚═══════════════════════════════════════════════════════╝\n"
-              << Color::Reset;
+    using namespace devops::tui;
+
+    std::cout << "\n";
+    std::cout << Color::Cyan << "     █████╗  ██████╗ ███████╗███╗   ██╗████████╗\n" << Color::Reset;
+    std::cout << Color::Cyan << "    ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝\n" << Color::Reset;
+    std::cout << Color::Cyan << "    ███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║   \n" << Color::Reset;
+    std::cout << Color::Cyan << "    ██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║   \n" << Color::Reset;
+    std::cout << Color::Cyan << "    ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║   \n" << Color::Reset;
+    std::cout << Color::Cyan << "    ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝   \n" << Color::Reset;
+    std::cout << "\n";
+    std::cout << Color::Gray << "    ───  AI Coding Agent v1.0  ───\n" << Color::Reset;
+    std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
+    std::cout << "\n";
+    std::cout << Color::Yellow << "    read  write  edit  shell  history  replay  help  exit\n" << Color::Reset;
+    std::cout << "\n";
 }
 
 void TuiApp::PrintHelp() const {
@@ -121,11 +117,20 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Green << "read <path>" << Color::Reset << "       Read a file\n";
     std::cout << "  " << Color::Green << "write <path> <text>" << Color::Reset
               << "  Write text to a file\n";
+    std::cout << "  " << Color::Green << "edit <path> <old> => <new>" << Color::Reset
+              << "  Replace text in a file\n";
     std::cout << "  " << Color::Green << "shell <command>" << Color::Reset
               << "   Execute a shell command\n";
     std::cout << "  " << Color::Green << "history" << Color::Reset
               << "           Show task history\n";
-    std::cout << "  " << Color::Green << "replay <task-id>" << Color::Reset << "  Replay a task\n";
+    std::cout << "  " << Color::Green << "history <task-id>" << Color::Reset
+              << " Show one task\n";
+    std::cout << "  " << Color::Green << "history clear" << Color::Reset
+              << "     Clear task history\n";
+    std::cout << "  " << Color::Green << "replay <task-id>" << Color::Reset
+              << "  View recorded task\n";
+    std::cout << "  " << Color::Green << "rerun <task-id>" << Color::Reset
+              << "   Execute task again\n";
     std::cout << "  " << Color::Green << "exit / quit" << Color::Reset
               << "      Quit application\n";
     std::cout << "\n" << Color::Gray << "Examples:" << Color::Reset << "\n";
@@ -133,6 +138,7 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Gray << "shell ls -la\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "history\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "replay task-1\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
 }
 
 }  // namespace devops::tui

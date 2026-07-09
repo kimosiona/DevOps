@@ -14,10 +14,15 @@ class ToolDispatcher {
     ToolResult ExecuteRead(const std::string& path, bool permission_approved = false) const;
     ToolResult ExecuteWrite(const std::string& path, const std::string& content,
                             bool permission_approved = false) const;
+    ToolResult ExecuteEdit(const std::string& path, const std::string& old_text,
+                           const std::string& new_text, bool permission_approved = false) const;
     ToolResult ExecuteShell(const std::string& command, bool permission_approved = false) const;
 
     ToolResult ExecuteHistory() const;
+    ToolResult ExecuteHistoryDetail(const std::string& task_id) const;
+    ToolResult ExecuteHistoryClear() const;
     ToolResult ExecuteReplay(const std::string& task_id) const;
+    ToolResult ExecuteRerun(const std::string& task_id, bool permission_approved = false) const;
     permission::PermissionManager permission_manager_;
 };
 

@@ -6,26 +6,44 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-add_compile_options(/utf-8)
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
 
-add_executable(devops_app
-    src/main.cpp
+add_library(devops_core
     src/agent/Agent.cpp
     src/context/ContextManager.cpp
     src/permission/PermissionManager.cpp
     src/permission/RiskLevel.cpp
-    src/tui/TuiApp.cpp
-    src/tools/FileReadTool.cpp
-    src/tools/FileWriteTool.cpp
-    src/tools/ShellTool.cpp
-    src/tools/ToolDispatcher.cpp
     src/logging/Logger.cpp
     src/logging/ExecutionLog.cpp
     src/storage/HistoryStorage.cpp
     src/storage/ReplayService.cpp
+    src/tools/FileEditTool.cpp
+    src/tools/FileReadTool.cpp
+    src/tools/FileWriteTool.cpp
+    src/tools/ShellTool.cpp
+    src/tools/ToolDispatcher.cpp
 )
 
-target_include_directories(devops_app
-    PRIVATE
-        include
+target_include_directories(devops_core PUBLIC include)
+
+add_executable(devops_app
+    src/main.cpp
+    src/tui/TuiApp.cpp
 )
+
+target_link_libraries(devops_app PRIVATE devops_core)
+
+include(CTest)
+
+if(BUILD_TESTING)
+    add_executable(devops_tests tests/CoreTests.cpp)
+    target_link_libraries(devops_tests PRIVATE devops_core)
+
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-workdir")
+    add_test(NAME devops_core_tests COMMAND devops_tests)
+    set_tests_properties(devops_core_tests PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-workdir"
+    )
+endif()

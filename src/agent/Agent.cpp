@@ -1,14 +1,14 @@
 #include "agent/Agent.h"
 
-#include "storage/HistoryStorage.h"
 #include <string>
 #include <system_error>
 
 #include "agent/Task.h"
 #include "permission/RiskLevel.h"
+#include "storage/HistoryStorage.h"
 namespace {
 
-std::string Trim(const std::string &text) {
+std::string Trim(const std::string& text) {
     const auto start = text.find_first_not_of(" \t\n\r");
     if (start == std::string::npos) {
         return "";
@@ -17,9 +17,36 @@ std::string Trim(const std::string &text) {
     return text.substr(start, end - start + 1);
 }
 
+int ParseTaskNumber(const std::string& task_id) {
+    const std::string prefix = "task-";
+    if (task_id.rfind(prefix, 0) != 0) {
+        return 0;
+    }
+
+    try {
+        return std::stoi(task_id.substr(prefix.size()));
+    } catch (...) {
+        return 0;
+    }
+}
+
 }  // namespace
 
 namespace devops::agent {
+
+Agent::Agent() {
+    const auto tasks = storage_.LoadHistory();
+    int max_task_id = 0;
+
+    for (const auto& task : tasks) {
+        const int number = ParseTaskNumber(task.id);
+        if (number > max_task_id) {
+            max_task_id = number;
+        }
+    }
+
+    next_task_id_ = max_task_id + 1;
+}
 
 std::string ToString(TaskStatus status) {
     switch (status) {
@@ -40,7 +67,7 @@ std::string ToString(TaskStatus status) {
     return "unknown";
 }
 
-Task Agent::CreateTask(const std::string &input) {
+Task Agent::CreateTask(const std::string& input) {
     Task task;
     task.id = "task-" + std::to_string(next_task_id_++);
     task.input = input;
@@ -77,8 +104,9 @@ Task Agent::RunTask(Task task, bool permission_approved) {
 
     if (input == "help") {
         task.result =
-            "Commands: help, read <file>, write <file> <text>, shell <command>, "
-            "run <command>, exit";
+            "Commands: help, read <file>, write <file> <text>, "
+            "edit <file> <old> => <new>, shell <command>, history, "
+            "history <task-id>, history clear, replay <task-id>, rerun <task-id>, exit";
         task.status = TaskStatus::Done;
     } else {
         const auto result = tool_dispatcher_.Execute(input, permission_approved);
@@ -99,6 +127,14 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             task.error = result.error;
             task.status = TaskStatus::Failed;
         }
+
+        if (result.has_tool_execution) {
+            logger_.LogToolExecution(task.id, result.tool_name, result.tool_params,
+                                     result.duration_ms);
+            task.steps.push_back("Tool executed: " + result.tool_name + " (" +
+                                 result.tool_params + ", duration_ms=" +
+                                 std::to_string(result.duration_ms) + ")");
+        }
     }
 
     if (task.status == TaskStatus::Done) {
@@ -112,7 +148,20 @@ Task Agent::RunTask(Task task, bool permission_approved) {
 
     storage_.SaveTask(task);
 
+    return task;
+}
 
+Task Agent::DenyPermission(Task task) {
+    const std::string previous_status = ToString(task.status);
+    task.status = TaskStatus::Failed;
+    task.need_permission = false;
+    task.error = "Permission denied by user.";
+    task.steps.push_back("Permission denied");
+
+    logger_.LogStateChange(task.id, previous_status, ToString(task.status));
+    logger_.LogError(task.id, task.error);
+    context_.AddAgentOutput(task.error);
+    storage_.SaveTask(task);
     return task;
 }
 
