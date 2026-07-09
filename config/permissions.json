@@ -2,25 +2,39 @@
   "dangerous_commands": [
     "rm",
     "rmdir",
+    "del",
+    "rd",
+    "format",
+    "diskpart",
     "mv",
     "chmod",
     "chown",
     "sudo",
-    "dd"
+    "dd",
+    "mkfs",
+    "shutdown",
+    "reboot",
+    "Remove-Item"
   ],
   "protected_paths": [
-    "/",
-    "/System",
-    "/usr",
-    "/bin",
-    "/sbin",
     "/etc",
-    "~/.ssh"
+    "/sys",
+    "/proc",
+    "/boot",
+    "/System",
+    "/Library",
+    "/private",
+    "~/.ssh",
+    "C:/Windows",
+    "C:/Program Files",
+    "C:/Program Files (x86)",
+    "C:/Users/*/.ssh"
   ],
   "require_confirmation_for": [
-    "delete_file",
+    "file_delete",
     "overwrite_file",
     "execute_shell",
-    "write_protected_path"
+    "write_protected_path",
+    "edit_file"
   ]
 }
