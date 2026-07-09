@@ -102,20 +102,6 @@ void TuiApp::PrintWelcome() const {
     using namespace devops::tui;
 
     std::cout << "\n";
-<<<<<<< HEAD
-    std::cout << Color::Cyan << "     █████╗  ██████╗ ███████╗███╗   ██╗████████╗\n"
-              << Color::Reset;
-    std::cout << Color::Cyan << "    ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝\n"
-              << Color::Reset;
-    std::cout << Color::Cyan << "    ███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║   \n"
-              << Color::Reset;
-    std::cout << Color::Cyan << "    ██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║   \n"
-              << Color::Reset;
-    std::cout << Color::Cyan << "    ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║   \n"
-              << Color::Reset;
-    std::cout << Color::Cyan << "    ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝   \n"
-              << Color::Reset;
-=======
     std::cout << Color::BrightYellow << "                   ⣡⣾⣿⣿⡿⠿⠆\n" << Color::Reset;
     std::cout << Color::BrightYellow << "                ⣩⣶⣿⡿⢋⣵⣾⣿⣿⣿⣿⣿⣿⣶⣄\n" << Color::Reset;
     std::cout << Color::BrightYellow << "                ⣿⣿⡿⢱⣿⣿⣿⣟⣩⡝⣿⣿⣿⣿⣿⣿⣄⢠⣤⣤⣄\n" << Color::Reset;
@@ -126,7 +112,6 @@ void TuiApp::PrintWelcome() const {
     std::cout << Color::BrightYellow << "           ⠈⠻⢛⣙⡻⣿⣿⣿⣷⣿⣿⣿⣶⣍⡛⠿⣿⣿⣿⣿⣿⠟⠀⠻⠿⠿⠃\n" << Color::Reset;
     std::cout << Color::BrightYellow << "            ⢠⣿⣿⡷⠙⣿⣿⣿⣿⣿⣿⡿⠻⠿⠷⠶⠬⠉⠉\n" << Color::Reset;
     std::cout << Color::BrightYellow << "           ⠀⢶⣶⣾⠁⠀⠀⠈⠉⠉⠉\n" << Color::Reset;
->>>>>>> 4948a84 (大笨狗logo)
     std::cout << "\n";
     std::cout << Color::Gray << "    ───  AI Coding Agent v1.0  ───\n" << Color::Reset;
     std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
@@ -151,6 +136,10 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Green << "history <task-id>" << Color::Reset << " Show one task\n";
     std::cout << "  " << Color::Green << "history clear" << Color::Reset
               << "     Clear task history\n";
+    std::cout << "  " << Color::Green << "context" << Color::Reset
+              << "           Show saved conversation context\n";
+    std::cout << "  " << Color::Green << "context clear" << Color::Reset
+              << "     Clear saved conversation context\n";
     std::cout << "  " << Color::Green << "replay <task-id>" << Color::Reset
               << "  View recorded task\n";
     std::cout << "  " << Color::Green << "rerun <task-id>" << Color::Reset

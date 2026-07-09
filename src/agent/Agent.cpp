@@ -30,6 +30,11 @@ int ParseTaskNumber(const std::string& task_id) {
     }
 }
 
+bool IsContextCommand(const std::string& input) {
+    const std::string trimmed = Trim(input);
+    return trimmed == "context" || trimmed == "context clear";
+}
+
 }  // namespace
 
 namespace devops::agent {
@@ -74,7 +79,9 @@ Task Agent::CreateTask(const std::string& input) {
     task.status = TaskStatus::Waiting;
     task.steps.push_back("Task created");
 
-    context_.AddUserInput(input);
+    if (!IsContextCommand(input)) {
+        context_.AddUserInput(input);
+    }
 
     logger_.LogUserInput(task.id, input);
     logger_.LogStateChange(task.id, "none", ToString(task.status));
@@ -106,8 +113,26 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         task.result =
             "Commands: help, read <file>, write <file> <text>, "
             "edit <file> <old> => <new>, shell <command>, history, "
-            "history <task-id>, history clear, replay <task-id>, rerun <task-id>, exit";
+            "history <task-id>, history clear, context, context clear, "
+            "replay <task-id>, rerun <task-id>, exit";
         task.status = TaskStatus::Done;
+    } else if (input == "context") {
+        context_.Load();
+        if (context_.GetLastError().empty()) {
+            task.result = context_.FormatMessages();
+            task.status = TaskStatus::Done;
+        } else {
+            task.error = context_.GetLastError();
+            task.status = TaskStatus::Failed;
+        }
+    } else if (input == "context clear") {
+        if (context_.Clear()) {
+            task.result = "Context cleared.";
+            task.status = TaskStatus::Done;
+        } else {
+            task.error = "Context clear failed.";
+            task.status = TaskStatus::Failed;
+        }
     } else {
         const auto result = tool_dispatcher_.Execute(input, permission_approved);
 
@@ -137,11 +162,17 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         }
     }
 
-    if (task.status == TaskStatus::Done) {
+    const bool should_record_context = !IsContextCommand(input);
+    if (task.status == TaskStatus::Done && should_record_context) {
         context_.AddAgentOutput(task.result);
         logger_.LogToolResult(task.id, task.result, true);
-    } else if (task.status != TaskStatus::NeedPermission) {
+    } else if (task.status == TaskStatus::Done) {
+        logger_.LogToolResult(task.id, task.result, true);
+    } else if (task.status != TaskStatus::NeedPermission && should_record_context) {
         context_.AddAgentOutput(task.error);
+        logger_.LogToolResult(task.id, task.error, false);
+        logger_.LogError(task.id, task.error);
+    } else if (task.status != TaskStatus::NeedPermission) {
         logger_.LogToolResult(task.id, task.error, false);
         logger_.LogError(task.id, task.error);
     }
