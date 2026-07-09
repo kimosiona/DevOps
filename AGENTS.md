@@ -24,7 +24,9 @@ The project should demonstrate an agent-style workflow:
 5. `ToolDispatcher` asks `PermissionManager` to evaluate risky operations.
 6. Tools such as file read/write and shell execution are selected and executed.
 7. The TUI shows status, output, permission prompts, or errors.
-8. Later stages add logging, history replay, web search, skills, and MCP.
+8. Skill commands are resolved through `SkillRegistry` and `SkillExecutor`
+   before returning to `ToolDispatcher` for normal tool execution.
+9. Later stages add web search and MCP integration.
 
 ## Current Implementation Baseline
 
@@ -40,9 +42,16 @@ The current practical baseline is:
 - `ShellTool` executes shell commands with cross-platform implementations:
   Windows uses `CreateProcessA`; macOS/Linux use POSIX process APIs.
 - `ToolDispatcher` routes `read`, `write`, `edit`, `shell`, `run`, `history`,
-  and `replay` commands.
+  `replay`, `rerun`, `skills`, and `skill` commands.
 - `PermissionManager` evaluates file and shell risks before tool execution.
 - `Logger`, `HistoryStorage`, and `ReplayService` record and replay tasks.
+- `SkillRegistry` loads enabled Skill metadata from `config/skills.json`.
+- `SkillExecutor` is the common execution interface for all Skills.
+- `CommandSkillExecutor` converts a configured `builtin:*` Skill into an
+  internal command such as `read <path>` or `shell <command>`.
+- `file_summary` and `shell_command` are the currently registered Skills.
+- Skill-generated commands return to `ToolDispatcher`, so they use the same
+  permission checks, logging, history, and result handling as direct commands.
 - `CMakeLists.txt` must include every new `.cpp` file that should be compiled.
 - `.clang-format` exists and is based on Google style.
 
@@ -59,6 +68,10 @@ shell rm -rf temp
 n
 history
 replay task-1
+rerun task-1
+skills
+skill file_summary README.md
+skill shell_command pwd
 exit
 ```
 
@@ -72,6 +85,24 @@ Current permission behavior:
   commands such as `rm -rf`, `sudo`, or `chmod` are high risk.
 - `PermissionManager` only evaluates risk. `TuiApp` owns the confirmation
   prompt, and `Agent` records approved or denied outcomes.
+- Permission configuration work is currently owned by another contributor.
+  Do not duplicate or broadly rewrite `include/permission`, `src/permission`,
+  or `config/permissions.json` without coordinating with that owner.
+
+Current Skill behavior:
+
+- `skills` lists enabled entries loaded from `config/skills.json`.
+- `skill file_summary <path>` currently resolves to `read <path>`. It reads the
+  file but does not yet produce an AI-generated summary.
+- `skill shell_command <command>` resolves to `shell <command>` and still goes
+  through `PermissionManager`.
+- `SkillRegistry` owns Skill metadata and executor lookup.
+- `CommandSkillExecutor` owns the simple conversion from Skill arguments to an
+  internal command.
+- New simple command-based Skills should register another executor key instead
+  of adding another `if/else` chain to `SkillRegistry::Invoke`.
+- Web and MCP Skills should receive dedicated executors only after the
+  corresponding Web or MCP tool is implemented.
 
 ## Important First Checks
 
@@ -138,7 +169,8 @@ separate commit so formatting does not hide behavioral changes.
   for dangerous operations.
 - `include/logging`, `src/logging`: execution events and logs.
 - `include/storage`, `src/storage`: history persistence and replay.
-- `include/skills`, `src/skills`: skill registration and execution.
+- `include/skills`, `src/skills`: Skill metadata loading, executor interfaces,
+  executor registration, and internal-command conversion.
 - `include/mcp`, `src/mcp`: MCP client integration.
 - `config`: JSON configuration examples.
 - `docs`: requirements, design, UML, API, DevOps, milestones, and Git workflow.
@@ -155,19 +187,20 @@ Keep work split by area to avoid conflicts:
   `src/permission`.
 - Logs and history: `include/logging`, `src/logging`, `include/storage`,
   `src/storage`.
+- Skills: `include/skills`, `src/skills`, and `config/skills.json`.
 - DevOps and CI: `.gitlab-ci.yml`, `deploy`, `scripts`, `docs/devops.md`.
 
 Only one person should edit `CMakeLists.txt` during a merge-heavy task.
 
 Recommended current split:
 
-- Tool flow owner: `include/tools/ToolDispatcher.h`, `src/tools/ToolDispatcher.cpp`,
-  `include/agent`, `src/agent`, and TUI command text.
-- Permission owner: `include/permission`, `src/permission`, and
-  `config/permissions.json`.
-- Shell owner: `include/tools/ShellTool.h`, `src/tools/ShellTool.cpp`, and
-  cross-platform command execution checks.
-- Docs/demo owner: `README.md`, `docs`, and demo scripts or test notes.
+- Skill owner: finish Skill tests and add new executors without bypassing
+  `ToolDispatcher`.
+- Permission owner: continue the in-progress configuration work in
+  `include/permission`, `src/permission`, and `config/permissions.json`.
+- Context owner: add conversation persistence and context commands.
+- Docs/demo owner: document Skill architecture, commands, configuration,
+  execution flow, and demo results in `README.md` and `docs`.
 
 ## Coding Rules
 
@@ -189,26 +222,34 @@ Recommended current split:
 
 ## Next Recommended Work
 
-The next best milestone is a stable M4 local-tools demo.
+M4 local tools and the first M5 Skill path are operational. The current focus is
+to stabilize and document M5 without duplicating the permission work already in
+progress.
 
-Minimum demo scope:
+Minimum Skill demo scope:
 
-1. `read README.md` succeeds.
-2. `write demo.txt hello` succeeds.
-3. `read demo.txt` shows the written content.
-4. `write demo.txt overwrite` asks for confirmation because it overwrites.
-5. `shell pwd` succeeds.
-6. `shell rm -rf temp` asks for confirmation and can be denied.
+1. `skills` lists `file_summary` and `shell_command`.
+2. `skill file_summary README.md` resolves through an executor and reads the
+   file.
+3. `skill shell_command pwd` executes through `ShellTool`.
+4. `skill shell_command rm -rf temp` still asks for permission.
+5. Unknown, disabled, unsupported, and missing-argument Skills return clear
+   errors.
+6. Core tests verify Registry loading, executor lookup, and command conversion.
 
-Current cleanup work before adding larger features:
+Documentation work can proceed now:
 
-- Move hard-coded permission rules into `config/permissions.json`.
-- Expand focused tests for shell timeout and Windows command execution.
-- Update UML docs in `docs/uml` based on the current code, not imagined modules.
+- Update `docs/api.md` with `Skill`, `SkillInvocation`, `SkillExecutor`,
+  `CommandSkillExecutor`, and `SkillRegistry`.
+- Update design/UML docs with the flow:
+  `TUI -> Agent -> ToolDispatcher -> SkillRegistry -> SkillExecutor ->
+  ToolDispatcher -> PermissionManager -> Tool`.
+- Clearly state that `file_summary` is currently a file-read alias, not an AI
+  summarizer.
+- Document how to add a Skill entry and register its `builtin:*` executor.
 
-After M4 is stable, add:
-
-- Web search, skills, and MCP integration.
+After M5 documentation and tests are stable, implement Web or MCP as separate
+tools before exposing them as Skills.
 
 ## Review Checklist
 
@@ -227,8 +268,12 @@ Then manually try the relevant TUI commands, for example:
 read README.md
 write output.txt hello
 read output.txt
+edit output.txt hello => goodbye
 shell pwd
 shell rm -rf temp
+skills
+skill file_summary README.md
+skill shell_command pwd
 unknown
 exit
 ```

@@ -4,6 +4,7 @@
 #include <iterator>
 #include <memory>
 #include <regex>
+#include <unordered_set>
 #include <utility>
 
 #include "skills/BuiltinSkills.h"
@@ -124,17 +125,20 @@ SkillInvocation SkillRegistry::Invoke(const std::string& name, const std::string
 
     if (skill == nullptr) {
         result.error = "Unknown skill: " + name;
+        result.success = false;
         return result;
     }
 
     if (!skill->enabled) {
         result.error = "Skill is disabled: " + skill->name;
+        result.success = false;
         return result;
     }
 
     const auto executor = executors_.find(skill->command);
     if (executor == executors_.end()) {
         result.error = "No executor registered for: " + skill->command;
+        result.success = false;
         return result;
     }
 
