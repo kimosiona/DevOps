@@ -224,7 +224,7 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
 
         for (const auto& skill : skill_registry_.List()) {
             if (skill.enabled) {
-                output << skill.name << " - " << skill.description << std::endl;
+                output << skill.name << " - " << skill.description << "\n";
             }
         }
 
@@ -249,12 +249,12 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
 
         if (!result.need_permission) {
             result.has_tool_execution = true;
-            result.tool_name = invocation.command;
+            result.tool_name = "Skill:" + skill_name;
             result.tool_params = skill_arguments;
         }
+
         return result;
     }
-
     if (TryParseHistoryDetailCommand(input, task_id)) {
         return ExecuteHistoryDetail(task_id);
     }
