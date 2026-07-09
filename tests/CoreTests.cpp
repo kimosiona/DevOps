@@ -6,6 +6,7 @@
 
 #include "agent/Agent.h"
 #include "agent/Task.h"
+#include "context/ContextManager.h"
 #include "permission/PermissionManager.h"
 #include "permission/RiskLevel.h"
 #include "skills/SkillRegistry.h"
@@ -45,6 +46,7 @@ int main() {
 
     devops::tools::ToolDispatcher dispatcher;
 
+<<<<<<< HEAD
     devops::skills::SkillRegistry skill_registry;
     const auto file_skill = skill_registry.Invoke("file_summary", "flow.txt");
     Check(file_skill.success, "file_summary skill should resolve");
@@ -58,6 +60,41 @@ int main() {
 
     const auto missing_skill_arguments = skill_registry.Invoke("file_summary", "");
     Check(!missing_skill_arguments.success, "skill should reject missing arguments");
+=======
+    const auto empty_context = dispatcher.Execute("context");
+    Check(empty_context.success, "empty context should be a successful command");
+    Check(empty_context.output == "No context found.", "empty context should explain its state");
+
+    devops::context::ContextManager context_manager("data/context-test.txt");
+    Check(context_manager.GetMessages().empty(), "missing context file should load as empty");
+    context_manager.AddUserInput("read README.md");
+    context_manager.AddAgentOutput("FileReadTool read: README.md");
+    context_manager.AddUserInput("shell pwd");
+    context_manager.AddAgentOutput("C:/Users/chuib/Desktop/gittest/DevOps");
+
+    devops::context::ContextManager loaded_context("data/context-test.txt");
+    const auto loaded_messages = loaded_context.GetMessages();
+    Check(loaded_messages.size() == 4, "context should reload multiple saved messages");
+    Check(loaded_messages[0] == "User: read README.md",
+          "reloaded context should include user message");
+    Check(loaded_messages[1] == "Agent: FileReadTool read: README.md",
+          "reloaded context should include agent message");
+    Check(loaded_messages[2] == "User: shell pwd",
+          "reloaded context should include second user message");
+    Check(loaded_messages[3] == "Agent: C:/Users/chuib/Desktop/gittest/DevOps",
+          "reloaded context should include second agent message");
+    Check(loaded_context.Clear(), "context clear should succeed");
+    Check(devops::context::ContextManager("data/context-test.txt").GetMessages().empty(),
+          "cleared context should reload as empty");
+
+    {
+        std::ofstream corrupt_context("data/context-test-corrupt.txt");
+        corrupt_context << "this line has no role prefix\n";
+    }
+    devops::context::ContextManager corrupt_context("data/context-test-corrupt.txt");
+    Check(corrupt_context.GetMessages().empty(), "corrupt context should fall back to empty");
+    Check(!corrupt_context.GetLastError().empty(), "corrupt context should report an error");
+>>>>>>> e7df8ae (多轮对话上下文的持久化)
 
     const auto empty_history = dispatcher.Execute("history");
     Check(empty_history.success, "empty history should be a successful command");
@@ -182,6 +219,37 @@ int main() {
     Check(execution_log.find("duration_ms=") != std::string::npos,
           "execution log should record execution duration");
 
+    const auto saved_context = dispatcher.Execute("context");
+    Check(saved_context.success, "context should show saved conversation");
+    Check(saved_context.output.find("User: read flow.txt") != std::string::npos,
+          "context should include user task input");
+    Check(saved_context.output.find("Agent: FileReadTool read: flow.txt") != std::string::npos,
+          "context should include agent task output");
+
+    const auto clear_context = dispatcher.Execute("context clear");
+    Check(clear_context.success, "context clear should succeed");
+    Check(clear_context.output == "Context cleared.", "context clear should explain its result");
+    Check(dispatcher.Execute("context").output == "No context found.",
+          "context should be empty after clearing");
+
+    devops::agent::Agent context_agent;
+    auto first_context_task = context_agent.CreateTask("unknown-before-clear");
+    first_context_task = context_agent.RunTask(first_context_task);
+    auto clear_context_task = context_agent.CreateTask("context clear");
+    clear_context_task = context_agent.RunTask(clear_context_task);
+    Check(clear_context_task.status == TaskStatus::Done,
+          "agent context clear should complete successfully");
+    auto second_context_task = context_agent.CreateTask("read flow.txt");
+    second_context_task = context_agent.RunTask(second_context_task);
+    auto show_context_task = context_agent.CreateTask("context");
+    show_context_task = context_agent.RunTask(show_context_task);
+    Check(show_context_task.result.find("User: read flow.txt") != std::string::npos,
+          "context after clear should include the new read command");
+    Check(show_context_task.result.find("unknown-before-clear") == std::string::npos,
+          "context after clear should not include messages from before clear");
+    Check(show_context_task.result.find("=== Context (2 messages) ===") != std::string::npos,
+          "context after clear should not restore messages from before clear");
+
     devops::agent::Agent agent;
     auto denied_task = agent.CreateTask("shell rm -rf temp");
     denied_task = agent.RunTask(denied_task);
@@ -198,6 +266,8 @@ int main() {
 
     fs::remove("flow.txt", error_code);
     fs::remove("permission-test-rules.json", error_code);
+    fs::remove("data/context-test.txt", error_code);
+    fs::remove("data/context-test-corrupt.txt", error_code);
     fs::remove_all("data", error_code);
     fs::remove_all("logs", error_code);
 
