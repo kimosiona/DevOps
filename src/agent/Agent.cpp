@@ -17,9 +17,36 @@ std::string Trim(const std::string &text) {
     return text.substr(start, end - start + 1);
 }
 
+int ParseTaskNumber(const std::string& task_id) {
+    const std::string prefix = "task-";
+    if (task_id.rfind(prefix, 0) != 0) {
+        return 0;
+    }
+
+    try {
+        return std::stoi(task_id.substr(prefix.size()));
+    } catch (...) {
+        return 0;
+    }
+}
+
 }  // namespace
 
 namespace devops::agent {
+
+Agent::Agent() {
+    const auto tasks = storage_.LoadHistory();
+    int max_task_id = 0;
+
+    for (const auto& task : tasks) {
+        const int number = ParseTaskNumber(task.id);
+        if (number > max_task_id) {
+            max_task_id = number;
+        }
+    }
+
+    next_task_id_ = max_task_id + 1;
+}
 
 std::string ToString(TaskStatus status) {
     switch (status) {

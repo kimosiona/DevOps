@@ -69,6 +69,18 @@ bool TryParseShellCommand(const std::string& input, std::string& command) {
     return false;
 }
 
+bool TryParseReplayCommand(const std::string& input, std::string& task_id) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "replay ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    task_id = Trim(trimmed.substr(prefix.size()));
+    return !task_id.empty();
+}
+
 devops::tools::ToolResult NeedPermissionResult(
     const devops::permission::PermissionRequest& request) {
     devops::tools::ToolResult result;
@@ -86,8 +98,13 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
     std::string path;
 
     if (input == "history") {
-    return ExecuteHistory();
-}
+        return ExecuteHistory();
+    }
+
+    std::string task_id;
+    if (TryParseReplayCommand(input, task_id)) {
+        return ExecuteReplay(task_id);
+    }
 
     if (TryParseReadCommand(input, path)) {
         return ExecuteRead(path, permission_approved);
@@ -196,11 +213,39 @@ ToolResult ToolDispatcher::ExecuteHistory() const {
     return result;
 }
 
+ToolResult ToolDispatcher::ExecuteReplay(const std::string& task_id) const {
+    storage::Storage storage;
+    agent::Task task;
 
+    ToolResult result;
+    if (!storage.LoadTask(task_id, task)) {
+        result.error = "Replay failed: task not found: " + task_id;
+        return result;
+    }
 
+    std::ostringstream output;
+    output << "=== Replay: " << task.id << " ===\n";
+    output << "Input: " << task.input << "\n";
+    output << "Status: " << agent::ToString(task.status) << "\n";
 
+    if (!task.result.empty()) {
+        output << "Result:\n" << task.result << "\n";
+    }
 
+    if (!task.error.empty()) {
+        output << "Error:\n" << task.error << "\n";
+    }
 
+    if (!task.steps.empty()) {
+        output << "Steps:\n";
+        for (const auto& step : task.steps) {
+            output << "  - " << step << "\n";
+        }
+    }
 
+    result.success = true;
+    result.output = output.str();
+    return result;
+}
 
 }  // namespace devops::tools

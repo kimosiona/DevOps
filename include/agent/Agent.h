@@ -12,6 +12,7 @@ namespace devops::agent {
 
 class Agent {
    public:
+    Agent();
     Task CreateTask(const std::string& input);
     Task RunTask(Task task, bool permission_approved = false);
 
