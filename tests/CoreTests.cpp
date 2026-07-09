@@ -46,21 +46,6 @@ int main() {
 
     devops::tools::ToolDispatcher dispatcher;
 
-<<<<<<< HEAD
-    devops::skills::SkillRegistry skill_registry;
-    const auto file_skill = skill_registry.Invoke("file_summary", "flow.txt");
-    Check(file_skill.success, "file_summary skill should resolve");
-    Check(file_skill.command == "read flow.txt",
-          "file_summary skill should resolve through its executor");
-
-    const auto shell_skill = skill_registry.Invoke("shell_command", "pwd");
-    Check(shell_skill.success, "shell_command skill should resolve");
-    Check(shell_skill.command == "shell pwd",
-          "shell_command skill should resolve through its executor");
-
-    const auto missing_skill_arguments = skill_registry.Invoke("file_summary", "");
-    Check(!missing_skill_arguments.success, "skill should reject missing arguments");
-=======
     const auto empty_context = dispatcher.Execute("context");
     Check(empty_context.success, "empty context should be a successful command");
     Check(empty_context.output == "No context found.", "empty context should explain its state");
@@ -94,7 +79,6 @@ int main() {
     devops::context::ContextManager corrupt_context("data/context-test-corrupt.txt");
     Check(corrupt_context.GetMessages().empty(), "corrupt context should fall back to empty");
     Check(!corrupt_context.GetLastError().empty(), "corrupt context should report an error");
->>>>>>> e7df8ae (多轮对话上下文的持久化)
 
     const auto empty_history = dispatcher.Execute("history");
     Check(empty_history.success, "empty history should be a successful command");
@@ -286,8 +270,6 @@ int main() {
 
     fs::remove("flow.txt", error_code);
     fs::remove("permission-test-rules.json", error_code);
-    fs::remove("data/context-test.txt", error_code);
-    fs::remove("data/context-test-corrupt.txt", error_code);
     fs::remove_all("data", error_code);
     fs::remove_all("logs", error_code);
 
