@@ -35,7 +35,6 @@ bool IsContextCommand(const std::string& input) {
     return trimmed == "context" || trimmed == "context clear";
 }
 
-<<<<<<< HEAD
 bool TryParseRerunCommand(const std::string& input, std::string& task_id) {
     const std::string trimmed = Trim(input);
     const std::string prefix = "rerun ";
@@ -62,14 +61,10 @@ bool TryLoadContextRerunCommand(const std::string& input, devops::storage::Stora
     return IsContextCommand(source_task.input);
 }
 
-std::string BuildRerunOutput(const devops::agent::Task& source_task,
-                             const std::string& output) {
-    return "=== Re-run " + source_task.id + " ===\nOriginal input: " + source_task.input +
-           "\n\n" + output;
+std::string BuildRerunOutput(const devops::agent::Task& source_task, const std::string& output) {
+    return "=== Re-run " + source_task.id + " ===\nOriginal input: " + source_task.input + "\n\n" +
+           output;
 }
-
-=======
->>>>>>> e7df8ae (多轮对话上下文的持久化)
 }  // namespace
 
 namespace devops::agent {
@@ -114,15 +109,10 @@ Task Agent::CreateTask(const std::string& input) {
     task.status = TaskStatus::Waiting;
     task.steps.push_back("Task created");
 
-<<<<<<< HEAD
     Task context_rerun_source;
-    const bool is_context_rerun =
-        TryLoadContextRerunCommand(input, storage_, context_rerun_source);
+    const bool is_context_rerun = TryLoadContextRerunCommand(input, storage_, context_rerun_source);
 
     if (!IsContextCommand(input) && !is_context_rerun) {
-=======
-    if (!IsContextCommand(input)) {
->>>>>>> e7df8ae (多轮对话上下文的持久化)
         context_.AddUserInput(input);
     }
 
@@ -139,8 +129,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
 
     const std::string input = Trim(task.input);
     Task context_rerun_source;
-    const bool is_context_rerun =
-        TryLoadContextRerunCommand(input, storage_, context_rerun_source);
+    const bool is_context_rerun = TryLoadContextRerunCommand(input, storage_, context_rerun_source);
 
     if (input.empty()) {
         task.status = TaskStatus::Failed;
@@ -179,7 +168,6 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             task.error = "Context clear failed.";
             task.status = TaskStatus::Failed;
         }
-<<<<<<< HEAD
     } else if (is_context_rerun) {
         const std::string source_input = Trim(context_rerun_source.input);
         if (source_input == "context") {
@@ -188,8 +176,9 @@ Task Agent::RunTask(Task task, bool permission_approved) {
                 task.result = BuildRerunOutput(context_rerun_source, context_.FormatMessages());
                 task.status = TaskStatus::Done;
             } else {
-                task.error = "Re-run " + context_rerun_source.id + " failed for input: " +
-                             context_rerun_source.input + "\n" + context_.GetLastError();
+                task.error = "Re-run " + context_rerun_source.id +
+                             " failed for input: " + context_rerun_source.input + "\n" +
+                             context_.GetLastError();
                 task.status = TaskStatus::Failed;
             }
         } else {
@@ -203,8 +192,6 @@ Task Agent::RunTask(Task task, bool permission_approved) {
                 task.status = TaskStatus::Failed;
             }
         }
-=======
->>>>>>> e7df8ae (多轮对话上下文的持久化)
     } else {
         const auto result = tool_dispatcher_.Execute(input, permission_approved);
 
@@ -228,17 +215,15 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         if (result.has_tool_execution) {
             logger_.LogToolExecution(task.id, result.tool_name, result.tool_params,
                                      result.duration_ms);
-            task.steps.push_back("Tool executed: " + result.tool_name + " (" +
-                                 result.tool_params + ", duration_ms=" +
-                                 std::to_string(result.duration_ms) + ")");
+            task.steps.push_back("Tool executed: " + result.tool_name + " (" + result.tool_params +
+                                 ", duration_ms=" + std::to_string(result.duration_ms) + ")");
         }
     }
 
-<<<<<<< HEAD
     const bool should_record_context = !IsContextCommand(input) && !is_context_rerun;
-=======
     const bool should_record_context = !IsContextCommand(input);
->>>>>>> e7df8ae (多轮对话上下文的持久化)
+    const bool should_record_context = !IsContextCommand(input) && !is_context_rerun;
+
     if (task.status == TaskStatus::Done && should_record_context) {
         context_.AddAgentOutput(task.result);
         logger_.LogToolResult(task.id, task.result, true);
