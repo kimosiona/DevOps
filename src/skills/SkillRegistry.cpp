@@ -2,12 +2,20 @@
 
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <regex>
 #include <utility>
+
+#include "skills/BuiltinSkills.h"
 
 namespace devops::skills {
 
 SkillRegistry::SkillRegistry() {
+    RegisterExecutor(std::make_unique<CommandSkillExecutor>(
+        "builtin:file_summary", "Read a local source or document file.", "read "));
+    RegisterExecutor(std::make_unique<CommandSkillExecutor>(
+        "builtin:shell", "Run a shell command through permission checks.", "shell "));
+
     const std::vector<std::string> paths = {
         "config/skills.json",
         "../config/skills.json",
@@ -22,6 +30,8 @@ SkillRegistry::SkillRegistry() {
 
     last_error_ = "Unable to load config/skills.json";
 }
+
+SkillRegistry::~SkillRegistry() = default;
 
 bool SkillRegistry::LoadFromFile(const std::string& path) {
     std::ifstream file(path);
@@ -77,6 +87,23 @@ bool SkillRegistry::Register(const Skill& skill) {
     return true;
 }
 
+bool SkillRegistry::RegisterExecutor(std::unique_ptr<SkillExecutor> executor) {
+    if (executor == nullptr || executor->Key().empty()) {
+        last_error_ = "Skill executor key cannot be empty";
+        return false;
+    }
+
+    const std::string key = executor->Key();
+    if (executors_.find(key) != executors_.end()) {
+        last_error_ = "Skill executor already registered: " + key;
+        return false;
+    }
+
+    executors_.emplace(key, std::move(executor));
+    last_error_.clear();
+    return true;
+}
+
 const std::vector<Skill>& SkillRegistry::List() const {
     return skills_;
 }
@@ -105,21 +132,16 @@ SkillInvocation SkillRegistry::Invoke(const std::string& name, const std::string
         return result;
     }
 
-    if (arguments.empty()) {
-        result.error = "Skill arguments are required: " + name;
+    const auto executor = executors_.find(skill->command);
+    if (executor == executors_.end()) {
+        result.error = "No executor registered for: " + skill->command;
         return result;
     }
 
-    if (skill->command == "builtin:file_summary") {
-        result.command = "read " + arguments;
-    } else if (skill->command == "builtin:shell") {
-        result.command = "shell " + arguments;
-    } else {
-        result.error = "Unsupported skill command: " + skill->command;
-        return result;
+    result = executor->second->Invoke(arguments);
+    if (!result.success && result.error == "Skill arguments are required") {
+        result.error += ": " + name;
     }
-
-    result.success = true;
     return result;
 }
 
