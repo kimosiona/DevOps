@@ -35,6 +35,38 @@ bool IsContextCommand(const std::string& input) {
     return trimmed == "context" || trimmed == "context clear";
 }
 
+bool TryParseRerunCommand(const std::string& input, std::string& task_id) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "rerun ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    task_id = Trim(trimmed.substr(prefix.size()));
+    return !task_id.empty();
+}
+
+bool TryLoadContextRerunCommand(const std::string& input, devops::storage::Storage& storage,
+                                devops::agent::Task& source_task) {
+    std::string task_id;
+    if (!TryParseRerunCommand(input, task_id)) {
+        return false;
+    }
+
+    if (!storage.LoadTask(task_id, source_task)) {
+        return false;
+    }
+
+    return IsContextCommand(source_task.input);
+}
+
+std::string BuildRerunOutput(const devops::agent::Task& source_task,
+                             const std::string& output) {
+    return "=== Re-run " + source_task.id + " ===\nOriginal input: " + source_task.input +
+           "\n\n" + output;
+}
+
 }  // namespace
 
 namespace devops::agent {
@@ -79,7 +111,11 @@ Task Agent::CreateTask(const std::string& input) {
     task.status = TaskStatus::Waiting;
     task.steps.push_back("Task created");
 
-    if (!IsContextCommand(input)) {
+    Task context_rerun_source;
+    const bool is_context_rerun =
+        TryLoadContextRerunCommand(input, storage_, context_rerun_source);
+
+    if (!IsContextCommand(input) && !is_context_rerun) {
         context_.AddUserInput(input);
     }
 
@@ -95,6 +131,9 @@ Task Agent::RunTask(Task task, bool permission_approved) {
     task.need_permission = false;
 
     const std::string input = Trim(task.input);
+    Task context_rerun_source;
+    const bool is_context_rerun =
+        TryLoadContextRerunCommand(input, storage_, context_rerun_source);
 
     if (input.empty()) {
         task.status = TaskStatus::Failed;
@@ -133,6 +172,29 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             task.error = "Context clear failed.";
             task.status = TaskStatus::Failed;
         }
+    } else if (is_context_rerun) {
+        const std::string source_input = Trim(context_rerun_source.input);
+        if (source_input == "context") {
+            context_.Load();
+            if (context_.GetLastError().empty()) {
+                task.result = BuildRerunOutput(context_rerun_source, context_.FormatMessages());
+                task.status = TaskStatus::Done;
+            } else {
+                task.error = "Re-run " + context_rerun_source.id + " failed for input: " +
+                             context_rerun_source.input + "\n" + context_.GetLastError();
+                task.status = TaskStatus::Failed;
+            }
+        } else {
+            if (context_.Clear()) {
+                task.result = BuildRerunOutput(context_rerun_source, "Context cleared.");
+                task.status = TaskStatus::Done;
+            } else {
+                task.error = "Re-run " + context_rerun_source.id +
+                             " failed for input: " + context_rerun_source.input +
+                             "\nContext clear failed.";
+                task.status = TaskStatus::Failed;
+            }
+        }
     } else {
         const auto result = tool_dispatcher_.Execute(input, permission_approved);
 
@@ -162,7 +224,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         }
     }
 
-    const bool should_record_context = !IsContextCommand(input);
+    const bool should_record_context = !IsContextCommand(input) && !is_context_rerun;
     if (task.status == TaskStatus::Done && should_record_context) {
         context_.AddAgentOutput(task.result);
         logger_.LogToolResult(task.id, task.result, true);
