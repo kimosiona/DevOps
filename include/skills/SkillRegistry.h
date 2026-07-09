@@ -2,16 +2,18 @@
 
 #include <string>
 #include <vector>
+
 namespace devops::skills {
+
 struct Skill {
     std::string name;
     std::string description;
     std::string command;
-    bool enabled;
+    bool enabled = true;
 };
 
 struct SkillInvocation {
-    bool success;
+    bool success = false;
     std::string command;
     std::string error;
 };

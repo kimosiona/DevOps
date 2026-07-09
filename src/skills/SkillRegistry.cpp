@@ -6,6 +6,7 @@
 #include <utility>
 
 namespace devops::skills {
+
 SkillRegistry::SkillRegistry() {
     const std::vector<std::string> paths = {
         "config/skills.json",
@@ -50,7 +51,7 @@ bool SkillRegistry::LoadFromFile(const std::string& path) {
     }
 
     if (loaded_skills.empty()) {
-        last_error_ = "No valid skillss found in: " + path;
+        last_error_ = "No valid skills found in: " + path;
         return false;
     }
 
@@ -76,6 +77,10 @@ bool SkillRegistry::Register(const Skill& skill) {
     return true;
 }
 
+const std::vector<Skill>& SkillRegistry::List() const {
+    return skills_;
+}
+
 const Skill* SkillRegistry::Find(const std::string& name) const {
     for (const auto& skill : skills_) {
         if (skill.name == name) {
@@ -91,7 +96,7 @@ SkillInvocation SkillRegistry::Invoke(const std::string& name, const std::string
     const Skill* skill = Find(name);
 
     if (skill == nullptr) {
-        result.error = "Unknown";
+        result.error = "Unknown skill: " + name;
         return result;
     }
 
@@ -101,18 +106,25 @@ SkillInvocation SkillRegistry::Invoke(const std::string& name, const std::string
     }
 
     if (arguments.empty()) {
-        result.error = "No arguments provided";
+        result.error = "Skill arguments are required: " + name;
         return result;
     }
 
     if (skill->command == "builtin:file_summary") {
         result.command = "read " + arguments;
+    } else if (skill->command == "builtin:shell") {
+        result.command = "shell " + arguments;
     } else {
-        result.error = "Unsupported skill: " + skill->command;
+        result.error = "Unsupported skill command: " + skill->command;
         return result;
     }
 
     result.success = true;
     return result;
 }
+
+const std::string& SkillRegistry::LastError() const {
+    return last_error_;
+}
+
 }  // namespace devops::skills
