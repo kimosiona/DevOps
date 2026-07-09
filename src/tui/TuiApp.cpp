@@ -102,26 +102,20 @@ void TuiApp::PrintWelcome() const {
     using namespace devops::tui;
 
     std::cout << "\n";
-    std::cout << Color::BrightYellow << "                   ⣡⣾⣿⣿⡿⠿⠆\n" << Color::Reset;
-    std::cout << Color::BrightYellow << "                ⣩⣶⣿⡿⢋⣵⣾⣿⣿⣿⣿⣿⣿⣶⣄\n" << Color::Reset;
-    std::cout << Color::BrightYellow << "                ⣿⣿⡿⢱⣿⣿⣿⣟⣩⡝⣿⣿⣿⣿⣿⣿⣄⢠⣤⣤⣄\n" << Color::Reset;
-    std::cout << Color::BrightYellow << "                ⠈⠉⠀⣿⣿⣿⣿⡿⣿⠚⠻⣟⣩⡝⣿⣿⣿⡎⢿⣿⣿⣷\n" << Color::Reset;
-    std::cout << Color::BrightYellow << "                ⠀⠀⢀⢻⣿⣿⣿⣷⡙⢢⣤⣼⣿⣶⣿⣿⣿⣿⢸⣿⣿⡿\n" << Color::Reset;
-    std::cout << Color::BrightYellow << "                    ⡻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⢨⣿⣿⣧\n" << Color::Reset;
-    std::cout << Color::BrightYellow << "         ⠀⠀⢠⣤⣠⣤⣶⣶⣶⣍⡻⣿⣮⡻⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟⣸⣿⣿⣿\n" << Color::Reset;
-    std::cout << Color::BrightYellow << "           ⠈⠻⢛⣙⡻⣿⣿⣿⣷⣿⣿⣿⣶⣍⡛⠿⣿⣿⣿⣿⣿⠟⠀⠻⠿⠿⠃\n" << Color::Reset;
-    std::cout << Color::BrightYellow << "            ⢠⣿⣿⡷⠙⣿⣿⣿⣿⣿⣿⡿⠻⠿⠷⠶⠬⠉⠉\n" << Color::Reset;
-    std::cout << Color::BrightYellow << "           ⠀⢶⣶⣾⠁⠀⠀⠈⠉⠉⠉\n" << Color::Reset;
+    std::cout << Color::Brown << "                   ⣡⣾⣿⣿⡿⠿⠆\n" << Color::Reset;
+    std::cout << Color::Brown << "                ⣩⣶⣿⡿⢋⣵⣾⣿⣿⣿⣿⣿⣿⣶⣄\n" << Color::Reset;
+    std::cout << Color::Brown << "                ⣿⣿⡿⢱⣿⣿⣿⣟⣩⡝⣿⣿⣿⣿⣿⣿⣄⢠⣤⣤⣄\n" << Color::Reset;
+    std::cout << Color::Brown << "                ⠈⠉⠀⣿⣿⣿⣿⡿⣿⠚⠻⣟⣩⡝⣿⣿⣿⡎⢿⣿⣿⣷\n" << Color::Reset;
+    std::cout << Color::Brown << "                ⠀⠀⢀⢻⣿⣿⣿⣷⡙⢢⣤⣼⣿⣶⣿⣿⣿⣿⢸⣿⣿⡿\n" << Color::Reset;
+    std::cout << Color::Brown << "                    ⡻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⢨⣿⣿⣧\n" << Color::Reset;
+    std::cout << Color::Brown << "         ⠀⠀⢠⣤⣠⣤⣶⣶⣶⣍⡻⣿⣮⡻⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟⣸⣿⣿⣿\n" << Color::Reset;
+    std::cout << Color::Brown << "           ⠈⠻⢛⣙⡻⣿⣿⣿⣷⣿⣿⣿⣶⣍⡛⠿⣿⣿⣿⣿⣿⠟⠀⠻⠿⠿⠃\n" << Color::Reset;
+    std::cout << Color::Brown << "            ⢠⣿⣿⡷⠙⣿⣿⣿⣿⣿⣿⡿⠻⠿⠷⠶⠬⠉⠉\n" << Color::Reset;
+    std::cout << Color::Brown << "           ⠀⢶⣶⣾⠁⠀⠀⠈⠉⠉⠉\n" << Color::Reset;
     std::cout << "\n";
     std::cout << Color::Gray << "    ───  AI Coding Agent v1.0  ───\n" << Color::Reset;
     std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
     std::cout << "\n";
-    std::cout << Color::Yellow << "    read  write  edit  shell  history  replay  help  exit\n"
-              << Color::Reset;
-    std::cout << Color::Yellow
-              << "    read  write  edit  shell  history  context  replay  help  exit\n"
-              << Color::Reset;
-
     std::cout << Color::Yellow
               << "    read  write  edit  shell  history  context  replay  help  exit\n"
               << Color::Reset;

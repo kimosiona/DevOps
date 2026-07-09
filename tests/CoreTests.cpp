@@ -46,6 +46,20 @@ int main() {
 
     devops::tools::ToolDispatcher dispatcher;
 
+    devops::skills::SkillRegistry skill_registry;
+    const auto file_skill = skill_registry.Invoke("file_summary", "flow.txt");
+    Check(file_skill.success, "file_summary skill should resolve");
+    Check(file_skill.command == "read flow.txt",
+          "file_summary skill should resolve through its executor");
+
+    const auto shell_skill = skill_registry.Invoke("shell_command", "pwd");
+    Check(shell_skill.success, "shell_command skill should resolve");
+    Check(shell_skill.command == "shell pwd",
+          "shell_command skill should resolve through its executor");
+
+    const auto missing_skill_arguments = skill_registry.Invoke("file_summary", "");
+    Check(!missing_skill_arguments.success, "skill should reject missing arguments");
+
     const auto empty_context = dispatcher.Execute("context");
     Check(empty_context.success, "empty context should be a successful command");
     Check(empty_context.output == "No context found.", "empty context should explain its state");

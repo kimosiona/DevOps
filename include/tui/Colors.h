@@ -21,6 +21,7 @@ namespace Color {
     const std::string Cyan    = "\033[36m";
     const std::string White   = "\033[37m";
     const std::string Gray    = "\033[90m";
+    const std::string Brown = "\033[38;2;228;163;45m";
 
     const std::string BrightRed    = "\033[91m";
     const std::string BrightGreen  = "\033[92m";
