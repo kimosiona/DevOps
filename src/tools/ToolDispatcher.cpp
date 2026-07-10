@@ -262,6 +262,10 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecuteHistory();
     }
 
+    if (input == "pwd") {
+        return ExecutePwd();
+    }
+
     std::string task_id;
     if (input == "history clear") {
         return ExecuteHistoryClear();
@@ -646,6 +650,14 @@ ToolResult ToolDispatcher::ExecuteMcpCall(const std::string& tool_name,
     result.error = call_result.error;
     MarkExecution(result, "McpClient", "tool=" + tool_name + ", arguments=" + arguments,
                   started_at);
+    return result;
+}
+
+
+ToolResult ToolDispatcher::ExecutePwd() const {
+    ToolResult result;
+    result.success = true;
+    result.output = "Current directory: " + shell_working_directory_.string();
     return result;
 }
 
