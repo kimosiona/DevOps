@@ -131,7 +131,7 @@ void TuiApp::PrintWelcome() const {
     std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
     std::cout << "\n";
     std::cout << Color::Yellow
-              << "    read  write  edit  shell  history  context  replay  mcp  help  exit\n"
+              << "    read  write  edit  shell  list  skill  history  context  replay  mcp  help  exit\n"
               << Color::Reset;
     
               try {
@@ -186,6 +186,8 @@ void TuiApp::PrintHelp() const {
               << " Call an MCP tool\n";
     std::cout << "  " << Color::Green << "exit / quit" << Color::Reset
               << "      Quit application\n";
+    std::cout << "  " << Color::Green << "list <path>" << Color::Reset
+          << "     List directory contents\n";
     std::cout << "\n" << Color::Gray << "Examples:" << Color::Reset << "\n";
     std::cout << "  " << Color::Gray << "read src/tools/ShellTool.cpp\n" << Color::Reset;
 
