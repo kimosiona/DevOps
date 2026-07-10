@@ -8,6 +8,7 @@
 #include "permission/RiskLevel.h"
 #include "tui/Colors.h"
 #include "storage/HistoryStorage.h"
+#include "skills/SkillRegistry.h" 
 
 namespace {
 
@@ -97,7 +98,7 @@ if (task.status == agent::TaskStatus::NeedPermission) {
 
 // 显示执行耗时
 
-std::cout << Color::Gray << "    ⏱️  " << duration.count() << "ms" << Color::Reset << "\n";
+std::cout << Color::Gray << " 耗时时间： " << duration.count() << "ms" << Color::Reset << "\n";
 
 // 展示结果
 if (task.status == agent::TaskStatus::Failed) {
@@ -173,6 +174,8 @@ void TuiApp::PrintHelp() const {
               << "           Show saved conversation context\n";
     std::cout << "  " << Color::Green << "context clear" << Color::Reset
               << "     Clear saved conversation context\n";
+    std::cout << "  " << Color::Green << "skill <name>" << Color::Reset
+              << "      Execute a registered skill\n";
     std::cout << "  " << Color::Green << "replay <task-id>" << Color::Reset
               << "  View recorded task\n";
     std::cout << "  " << Color::Green << "rerun <task-id>" << Color::Reset
@@ -185,7 +188,9 @@ void TuiApp::PrintHelp() const {
               << "      Quit application\n";
     std::cout << "\n" << Color::Gray << "Examples:" << Color::Reset << "\n";
     std::cout << "  " << Color::Gray << "read src/tools/ShellTool.cpp\n" << Color::Reset;
+
     std::cout << "  " << Color::Gray << "shell ls -la\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "skill build_project\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "history\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "replay task-1\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
@@ -195,6 +200,45 @@ void TuiApp::PrintHelp() const {
 
 void TuiApp::PrintHelp(const std::string& command) const {
     using namespace devops::tui;
+     if (command == "skill") {
+        devops::skills::SkillRegistry registry;
+        // 假设构造函数已经加载了 skills.json，如果没有，手动调用 LoadFromFile
+
+        std::cout << "\n";
+        std::cout << Color::BrightGreen << Color::Bold << "  skill" << Color::Reset;
+        std::cout << Color::Gray << " - Execute a registered skill." << Color::Reset << "\n";
+        std::cout << "\n";
+
+        std::cout << Color::Yellow << "  Usage:" << Color::Reset << "\n";
+        std::cout << "    skill <name> [arguments]\n";
+        std::cout << "\n";
+
+        std::cout << Color::Yellow << "  Available Skills:" << Color::Reset << "\n";
+        auto skills = registry.List();
+        if (skills.empty()) {
+            std::cout << "    " << Color::Gray << "(No skills available)" << Color::Reset << "\n";
+        } else {
+            for (const auto& skill : skills) {
+                if (!skill.enabled) continue;
+                std::cout << "    " << Color::Green << skill.name << Color::Reset;
+                if (!skill.description.empty()) {
+                    std::cout << " - " << Color::Gray << skill.description << Color::Reset;
+                }
+                if (skill.arguments_required) {
+                    std::cout << " " << Color::Yellow << "<args>" << Color::Reset;
+                }
+                std::cout << "\n";
+            }
+        }
+        std::cout << "\n";
+
+        std::cout << Color::Yellow << "  Examples:" << Color::Reset << "\n";
+        std::cout << "    " << Color::Gray << "skill build_project" << Color::Reset << "\n";
+        std::cout << "    " << Color::Gray << "skill file_summary README.md" << Color::Reset << "\n";
+        std::cout << "    " << Color::Gray << "skill list" << Color::Reset << "\n";
+        std::cout << "\n";
+        return;
+    }
 
     // 定义每个命令的帮助信息
     struct HelpEntry {
@@ -206,6 +250,12 @@ void TuiApp::PrintHelp(const std::string& command) const {
     };
 
     std::vector<HelpEntry> help_map = {
+        {
+         "skill",
+         "skill <name> [arguments]",
+         "Execute a registered skill. Use 'skill list' to see all available skills.",
+         {"skill build_project", "skill file_summary README.md", "skill list"},
+         {}},
         {"read",
          "read<path>",
          "Reads the entire content of a file and displays it.",
@@ -254,6 +304,7 @@ void TuiApp::PrintHelp(const std::string& command) const {
          {}}};
 
     const HelpEntry* found = nullptr;
+
     for (const auto& entry : help_map) {
         if (entry.name == command) {
             found = &entry;
