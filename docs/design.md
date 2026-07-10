@@ -62,24 +62,63 @@
 
 ### Skills
 
-负责插件式能力注册和调用。
+Skills 是面向用户的高层能力别名，而不是绕过系统的第二套工具执行通道。`SkillRegistry` 从配置加载 Skill 元数据，根据 executor 键找到 `SkillExecutor`。执行器只负责将 Skill 调用转换成内部命令；真正执行仍返回 `ToolDispatcher`。
 
 职责：
 
-- 读取 `config/skills.json`。
-- 注册 skill 名称、描述和参数。
-- 调用 skill。
-- 返回结构化结果。
+- 加载和列出启用的 Skill；
+- 校验名称、启用状态和参数；
+- 按 executor 键分发到对应执行器；
+- 将 Skill 调用转换为内部工具命令；
+- 返回清晰的调用或配置错误。
+
+边界：
+
+- `SkillRegistry` 不直接读写文件、不直接执行 shell；
+- `SkillExecutor` 不绕过 `ToolDispatcher`；
+- 权限判断仍由 `PermissionManager` 统一负责。
 
 ### MCP
 
-MCP 接入可以放在 tools 或 skills 之上。
+MCP 是底层外部工具接入层。MCP 工具先作为 `ToolDispatcher` 可调用的工具能力暴露；当某个 MCP 工具的使用方式稳定后，才可以由 Skill 包装成更友好的高层命令。
 
 职责：
 
-- 管理 MCP 服务配置。
-- 调用 MCP 工具。
-- 统一返回工具结果。
+- 管理 MCP 工具发现与调用；
+- 将 MCP 返回值统一为项目的 `ToolResult`；
+- 向 `ToolDispatcher` 提供 `mcp tools` 与 `mcp call` 命令；
+- 对未知工具、调用失败和协议错误返回明确错误。
+
+关系：
+
+```text
+直接 MCP 调用：
+TUI -> Agent -> ToolDispatcher -> McpClient -> MCP Tool
+
+Skill 包装 MCP：
+TUI -> Agent -> ToolDispatcher -> SkillRegistry -> McpSkillExecutor
+    -> ToolDispatcher -> McpClient -> MCP Tool
+```
+
+MCP 是底层工具能力；Skill 可以选择性封装 MCP。
+
+替换总体数据流:
+
+```text
+普通工具：
+TUI -> Agent -> ToolDispatcher -> PermissionManager -> Concrete Tool -> TUI
+
+Skill：
+TUI -> Agent -> ToolDispatcher -> SkillRegistry -> SkillExecutor
+    -> ToolDispatcher -> PermissionManager -> Concrete Tool -> TUI
+
+MCP：
+TUI -> Agent -> ToolDispatcher -> McpClient -> MCP Tool -> TUI
+```
+
+- 所有最终工具执行结果统一经过日志、任务状态和历史记录。
+- 高风险 shell / 文件操作仍由 `PermissionManager` 判断，TUI 负责询问用户确认。
+- 后续 MCP Skill 也必须回到 `ToolDispatcher`，保证权限、日志与错误处理一致。
 
 ### Permission
 
@@ -144,3 +183,12 @@ data/
 ```
 
 `data/` 中的真实运行数据不应提交到 Git。
+
+### 最后加“当前能力与后续计划”
+
+| 模块 | 当前状态 | 后续 |
+| --- | --- | --- |
+| Skill | `file_summary`、`shell_command` | 补测试、增加更多 executor |
+| MCP | 接口/最小本地演示待实现 | 接真实 MCP Server |
+| Web | 后续阶段 | 实现后再提供 Web Skill |
+| Permission | 已统一拦截工具风险 | 不让 Skill/MCP 绕过 |
