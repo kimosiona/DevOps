@@ -302,6 +302,10 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecuteMcpTools();
     }
 
+    if (input == "mcp servers" || input == "mcp_servers") {
+        return ExecuteMcpServers();
+    }
+
     std::string mcp_tool_name;
     std::string mcp_arguments;
     if (TryParseMcpCallCommand(input, mcp_tool_name, mcp_arguments)) {
@@ -622,20 +626,50 @@ ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id, bool permiss
 ToolResult ToolDispatcher::ExecuteMcpTools() const {
     const auto started_at = std::chrono::steady_clock::now();
     const auto tools = mcp_client_.ListTools();
+    const auto runtime_error = mcp_client_.LastError();
 
     ToolResult result;
     std::ostringstream output;
     output << "=== MCP Tools (" << tools.size() << ") ===\n";
+    if (tools.empty()) {
+        output << "No discoverable MCP tools.\n";
+        output << "Try 'mcp servers' to inspect configured servers.\n";
+    }
     for (const auto& tool : tools) {
         output << tool.name << " - " << tool.description << "\n";
         if (!tool.usage.empty()) {
             output << "  Usage: " << tool.usage << "\n";
         }
     }
+    if (!runtime_error.empty()) {
+        output << "Note: " << runtime_error << "\n";
+    }
 
     result.success = true;
     result.output = output.str();
     MarkExecution(result, "McpClient", "list_tools", started_at);
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteMcpServers() const {
+    const auto started_at = std::chrono::steady_clock::now();
+    const auto servers = mcp_client_.ListServerStates();
+
+    ToolResult result;
+    std::ostringstream output;
+    output << "=== MCP Servers (" << servers.size() << ") ===\n";
+    for (const auto& server : servers) {
+        output << server.name << " [" << server.transport << "]"
+               << " status=" << server.status << "\n";
+        output << "  Location: " << server.location << "\n";
+        if (!server.message.empty()) {
+            output << "  Note: " << server.message << "\n";
+        }
+    }
+
+    result.success = true;
+    result.output = output.str();
+    MarkExecution(result, "McpClient", "list_servers", started_at);
     return result;
 }
 
@@ -646,7 +680,11 @@ ToolResult ToolDispatcher::ExecuteMcpCall(const std::string& tool_name,
 
     ToolResult result;
     result.success = call_result.success;
-    result.output = call_result.output;
+    if (call_result.success) {
+        result.output = "=== MCP Call: " + tool_name + " ===\n";
+        result.output += call_result.output.empty() ? "MCP tool finished with no output."
+                                                    : call_result.output;
+    }
     result.error = call_result.error;
     MarkExecution(result, "McpClient", "tool=" + tool_name + ", arguments=" + arguments,
                   started_at);

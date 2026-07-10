@@ -182,6 +182,8 @@ void TuiApp::PrintHelp() const {
               << "   Execute task again\n";
     std::cout << "  " << Color::Green << "mcp tools" << Color::Reset
               << "         List available MCP tools\n";
+    std::cout << "  " << Color::Green << "mcp servers" << Color::Reset
+              << "       List configured MCP servers\n";
     std::cout << "  " << Color::Green << "mcp call <tool> [args]" << Color::Reset
               << " Call an MCP tool\n";
     std::cout << "  " << Color::Green << "exit / quit" << Color::Reset
@@ -196,8 +198,10 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Gray << "history\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "replay task-1\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "mcp servers\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp tools\n" << Color::Reset;
-    std::cout << "  " << Color::Gray << "mcp call echo hello\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "mcp call list_allowed_directories\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "mcp call read_file path=README.md\n" << Color::Reset;
 }
 
 void TuiApp::PrintHelp(const std::string& command) const {
@@ -295,10 +299,11 @@ void TuiApp::PrintHelp(const std::string& command) const {
          {"rerun task-1"},
          {}},
         {"mcp",
-         "mcp tools | mcp call <tool> [args]",
-         "Lists MCP tools or calls one MCP tool.",
-         {"mcp tools", "mcp call echo hello", "mcp call project_info"},
-         {"mcp_tools"}},
+         "mcp servers | mcp tools | mcp call <tool> [args]",
+         "Lists MCP servers, lists discoverable tools, or calls one MCP tool.",
+         {"mcp servers", "mcp tools", "mcp call list_allowed_directories",
+          "mcp call read_file path=README.md"},
+         {"mcp_tools", "mcp_servers"}},
         {"exit", "exit", "Exits the AI Coding Agent application.", {"exit", "quit"}, {"quit"}},
         {"help",
          "help [command]",

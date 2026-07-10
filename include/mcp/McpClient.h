@@ -1,14 +1,36 @@
 #pragma once
 
+#include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace devops::mcp {
+
+struct McpServerConfig {
+    std::string name;
+    std::string description;
+    std::string transport;
+    std::string endpoint;
+    std::string command;
+    bool enabled = true;
+};
+
+struct McpServerState {
+    std::string name;
+    std::string transport;
+    std::string location;
+    std::string status;
+    std::string message;
+    bool enabled = true;
+};
 
 struct McpTool {
     std::string name;
     std::string description;
     std::string usage;
+    std::string server_name;
+    std::string input_schema;
 };
 
 struct McpCallResult {
@@ -19,38 +41,55 @@ struct McpCallResult {
 
 class McpClient {
    public:
-    std::vector<McpTool> ListTools() const {
-        return {
-            {"echo", "Return the provided text for MCP connectivity checks.",
-             "mcp call echo <text>"},
-            {"project_info", "Show basic information about this AI Coding Agent project.",
-             "mcp call project_info"},
-        };
-    }
+    struct SessionState;
 
-    McpCallResult CallTool(const std::string& name, const std::string& arguments) const {
-        McpCallResult result;
+    McpClient();
+    ~McpClient();
 
-        if (name == "echo") {
-            result.success = true;
-            result.output = "MCP echo: " + arguments;
-            return result;
-        }
+    McpClient(const McpClient&) = delete;
+    McpClient& operator=(const McpClient&) = delete;
 
-        if (name == "project_info") {
-            result.success = true;
-            result.output =
-                "Project: AI Coding Agent\n"
-                "Language: C++17\n"
-                "Interface: terminal TUI\n"
-                "Build system: CMake\n"
-                "MCP tools: echo, project_info";
-            return result;
-        }
+    std::vector<McpTool> ListTools() const;
+    std::vector<McpServerState> ListServerStates() const;
+    McpCallResult CallTool(const std::string& name, const std::string& arguments) const;
 
-        result.error = "Unknown MCP tool: " + name;
-        return result;
-    }
+    const std::vector<McpServerConfig>& ListServers() const;
+    const std::string& LastError() const;
+   private:
+
+    struct ToolResolution {
+        bool success = false;
+        const McpServerConfig* server = nullptr;
+        std::string tool_name;
+        std::string error;
+    };
+
+    bool LoadConfig();
+    bool LoadFromFile(const std::string& path);
+    void LoadDefaultDemoServer();
+    void CloseSessions() const;
+
+    static bool IsDemoServer(const McpServerConfig& server);
+    static bool SupportsToolDiscovery(const McpServerConfig& server);
+    static std::string BuildServerLocation(const McpServerConfig& server);
+    std::string BuildServerStatus(const McpServerConfig& server) const;
+    std::string BuildServerMessage(const McpServerConfig& server) const;
+
+    std::vector<McpTool> BuildDemoTools(const McpServerConfig& server) const;
+    std::vector<McpTool> LoadToolsForServer(const McpServerConfig& server,
+                                            std::string& error) const;
+    const McpServerConfig* FindServer(const std::string& server_name) const;
+    std::vector<const McpServerConfig*> FindCandidateServersForTool(
+        const std::string& tool_name) const;
+    ToolResolution ResolveTool(const std::string& requested_name) const;
+    McpCallResult CallDemoTool(const McpServerConfig& server, const std::string& tool_name,
+                               const std::string& arguments) const;
+    McpCallResult CallStdioTool(const McpServerConfig& server, const std::string& tool_name,
+                                const std::string& arguments) const;
+
+    mutable std::unordered_map<std::string, std::unique_ptr<SessionState>> sessions_;
+    std::vector<McpServerConfig> servers_;
+    mutable std::string last_error_;
 };
 
 }  // namespace devops::mcp
