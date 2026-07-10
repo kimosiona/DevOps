@@ -46,6 +46,26 @@ int main() {
 
     devops::tools::ToolDispatcher dispatcher;
 
+    fs::remove_all("shell-cd-fixture", error_code);
+    fs::create_directories("shell-cd-fixture", error_code);
+    Check(!error_code, "shell cd fixture directory should be created");
+    {
+        std::ofstream marker("shell-cd-fixture/marker.txt");
+        marker << "fixture";
+    }
+
+    const auto enter_fixture = dispatcher.Execute("shell cd shell-cd-fixture");
+    Check(enter_fixture.success, "shell cd should update the session directory");
+
+    const auto list_fixture = dispatcher.Execute("shell ls");
+    Check(list_fixture.success, "shell ls should execute in the changed directory");
+    Check(list_fixture.output.find("marker.txt") != std::string::npos,
+          "shell ls should use the changed session directory");
+
+    const auto return_to_root = dispatcher.Execute("shell cd ..");
+    Check(return_to_root.success, "shell cd .. should restore the previous directory");
+    fs::remove_all("shell-cd-fixture", error_code);
+
     devops::skills::SkillRegistry skill_registry;
     const auto file_skill = skill_registry.Invoke("file_summary", "flow.txt");
     Check(file_skill.success, "file_summary skill should resolve");
