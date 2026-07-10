@@ -155,6 +155,24 @@ bool TryParseSkillCommand(const std::string& input, std::string& name, std::stri
     return !name.empty();
 }
 
+bool TryParseMcpCallCommand(const std::string& input, std::string& tool_name,
+                            std::string& arguments) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "mcp call ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    std::istringstream stream(trimmed.substr(prefix.size()));
+    stream >> tool_name;
+
+    std::getline(stream, arguments);
+    arguments = Trim(arguments);
+
+    return !tool_name.empty();
+}
+
 devops::tools::ToolResult NeedPermissionResult(
     const devops::permission::PermissionRequest& request) {
     devops::tools::ToolResult result;
@@ -244,6 +262,16 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         result.success = true;
         result.output = output.str();
         return result;
+    }
+
+    if (input == "mcp tools" || input == "mcp_tools") {
+        return ExecuteMcpTools();
+    }
+
+    std::string mcp_tool_name;
+    std::string mcp_arguments;
+    if (TryParseMcpCallCommand(input, mcp_tool_name, mcp_arguments)) {
+        return ExecuteMcpCall(mcp_tool_name, mcp_arguments);
     }
 
     std::string skill_name;
@@ -521,6 +549,40 @@ ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id,
         result.error =
             "Re-run " + task.id + " failed for input: " + task.input + "\n" + rerun_result.error;
     }
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteMcpTools() const {
+    const auto started_at = std::chrono::steady_clock::now();
+    const auto tools = mcp_client_.ListTools();
+
+    ToolResult result;
+    std::ostringstream output;
+    output << "=== MCP Tools (" << tools.size() << ") ===\n";
+    for (const auto& tool : tools) {
+        output << tool.name << " - " << tool.description << "\n";
+        if (!tool.usage.empty()) {
+            output << "  Usage: " << tool.usage << "\n";
+        }
+    }
+
+    result.success = true;
+    result.output = output.str();
+    MarkExecution(result, "McpClient", "list_tools", started_at);
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteMcpCall(const std::string& tool_name,
+                                          const std::string& arguments) const {
+    const auto started_at = std::chrono::steady_clock::now();
+    const auto call_result = mcp_client_.CallTool(tool_name, arguments);
+
+    ToolResult result;
+    result.success = call_result.success;
+    result.output = call_result.output;
+    result.error = call_result.error;
+    MarkExecution(result, "McpClient", "tool=" + tool_name + ", arguments=" + arguments,
+                  started_at);
     return result;
 }
 

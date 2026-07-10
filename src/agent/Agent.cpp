@@ -153,7 +153,8 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             "Commands: help, read <file>, write <file> <text>, "
             "edit <file> <old> => <new>, shell <command>, history, "
             "history <task-id>, history clear, context, context clear, "
-            "replay <task-id>, rerun <task-id>, exit";
+            "replay <task-id>, rerun <task-id>, mcp tools, "
+            "mcp call <tool> [args], exit";
         task.status = TaskStatus::Done;
     } else if (input == "context") {
         context_.Load();
