@@ -47,12 +47,86 @@ ToolDispatcher
 
 ## Skill
 
+`Skill` 是配置驱动的能力元数据，从 `config/skills.json` 加载
+
 ```text
 Skill
-- name: string
-- description: string
-- command: string
-- args_schema: object
+- name: string                  
+- description: string           
+- executor: string              
+- enabled: bool                 
+- usage: string               
+- arguments_required: bool     
+```
+
+配置示例：
+
+```json
+{
+  "name": "file_summary",
+  "description": "读取指定文件内容（当前为摘要能力的占位实现）",
+  "executor": "builtin:read",
+  "enabled": true,
+  "usage": "skill file_summary <path>",
+  "arguments_required": true
+}
+```
+
+- `file_summary` 当前只是 `read <path>` 的别名，不是 AI 自动摘要。
+- `shell_command` 当前转换为 `shell <command>`。
+- Skill 不应直接执行危险操作。
+
+## SkillInvocation 与 SkillExecutor
+
+```text
+SkillInvocation
+- skill_name: string
+- arguments: string
+```
+
+```text
+SkillExecutor
+- execute(skill, arguments) -> internal_command | error
+```
+
+```text
+CommandSkillExecutor : SkillExecutor
+- 将 builtin:* Skill 转换为内部命令
+- builtin:read  -> read <arguments>
+- builtin:shell -> shell <arguments>
+```
+
+`SkillRegistry` 的职责：
+
+```text
+SkillRegistry
+- load(config_path) -> bool
+- list_enabled() -> list<Skill>
+- find(name) -> Skill | null
+- register_executor(key, executor)
+- invoke(name, arguments) -> internal_command | error
+```
+
+错误场景：
+
+- Skill 不存在：`Unknown skill: <name>`
+- Skill 被禁用：`Skill is disabled: <name>`
+- 缺少参数：返回 `Usage: skill xxx <arg>`
+- 未注册 executor：`Unsupported skill executor: <key>`
+
+## Skill 命令接口
+
+```text
+skills
+- AdvanceSkills
+- BUiltinSkills
+- SkillRegistry
+
+skill <name> [arguments]
+- 查找 Skill
+- 校验 enabled 和参数
+- 调用对应 SkillExecutor
+- 得到内部命令后返回 ToolDispatcher 继续执行
 ```
 
 ## Context
@@ -95,4 +169,25 @@ LogEvent
 - type: user_input | state_change | tool_call | tool_result | error
 - timestamp: string
 - payload: object
+```
+
+## MCP 最小接口
+
+```text
+McpClient
+- list_tools() -> list<McpTool>
+- call_tool(name, arguments) -> ToolResult
+```
+
+```text
+McpTool
+- name: string
+- description: string
+- input_schema: string | object
+```
+
+```text
+MCP 命令
+- mcp tools
+- mcp call <tool-name> [arguments]
 ```
