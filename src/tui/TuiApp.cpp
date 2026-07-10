@@ -130,7 +130,7 @@ void TuiApp::PrintWelcome() const {
     std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
     std::cout << "\n";
     std::cout << Color::Yellow
-              << "    read  write  edit  shell  history  context  replay  help  exit\n"
+              << "    read  write  edit  shell  history  context  replay  mcp  help  exit\n"
               << Color::Reset;
     
               try {
@@ -177,6 +177,10 @@ void TuiApp::PrintHelp() const {
               << "  View recorded task\n";
     std::cout << "  " << Color::Green << "rerun <task-id>" << Color::Reset
               << "   Execute task again\n";
+    std::cout << "  " << Color::Green << "mcp tools" << Color::Reset
+              << "         List available MCP tools\n";
+    std::cout << "  " << Color::Green << "mcp call <tool> [args]" << Color::Reset
+              << " Call an MCP tool\n";
     std::cout << "  " << Color::Green << "exit / quit" << Color::Reset
               << "      Quit application\n";
     std::cout << "\n" << Color::Gray << "Examples:" << Color::Reset << "\n";
@@ -185,6 +189,8 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Gray << "history\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "replay task-1\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "mcp tools\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "mcp call echo hello\n" << Color::Reset;
 }
 
 void TuiApp::PrintHelp(const std::string& command) const {
@@ -235,6 +241,11 @@ void TuiApp::PrintHelp(const std::string& command) const {
          "Re-executes a previous task with the same input.",
          {"rerun task-1"},
          {}},
+        {"mcp",
+         "mcp tools | mcp call <tool> [args]",
+         "Lists MCP tools or calls one MCP tool.",
+         {"mcp tools", "mcp call echo hello", "mcp call project_info"},
+         {"mcp_tools"}},
         {"exit", "exit", "Exits the AI Coding Agent application.", {"exit", "quit"}, {"quit"}},
         {"help",
          "help [command]",
