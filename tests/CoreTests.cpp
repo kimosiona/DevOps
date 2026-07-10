@@ -64,6 +64,17 @@ int main() {
     Check(empty_context.success, "empty context should be a successful command");
     Check(empty_context.output == "No context found.", "empty context should explain its state");
 
+    const auto missing_arguments = skill_registry.Invoke("file_summary", "");
+
+    Check(!missing_arguments.success, "file_summary should reject missing arguments");
+
+    Check(missing_arguments.error == "Usage: skill file_summary <path>",
+          "missing arguments should return usage");
+
+    const auto unknown_skill = skill_registry.Invoke("unknown_skill", "test");
+
+    Check(!unknown_skill.success, "unknown skill should fail");
+
     devops::context::ContextManager context_manager("data/context-test.txt");
     Check(context_manager.GetMessages().empty(), "missing context file should load as empty");
     context_manager.AddUserInput("read README.md");

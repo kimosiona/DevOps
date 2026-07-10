@@ -234,6 +234,10 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         for (const auto& skill : skill_registry_.List()) {
             if (skill.enabled) {
                 output << skill.name << " - " << skill.description << "\n";
+
+                if (!skill.usage.empty()) {
+                    output << "  Usage: " << skill.usage << "\n";
+                }
             }
         }
 

@@ -4,37 +4,49 @@
       "name": "file_summary",
       "description": "Summarize a local source or document file.",
       "enabled": true,
-      "command": "builtin:file_summary"
+      "command": "builtin:file_summary",
+      "usage": "skill file_summary <path>",
+      "arguments_required": true
     },
     {
       "name": "shell_command",
       "description": "Run a safe shell command after permission checks.",
       "enabled": true,
-      "command": "builtin:shell"
+      "command": "builtin:shell",
+      "usage": "skill shell_command <command>",
+      "arguments_required": true
     },
     {
       "name": "build_project",
       "description": "Configure and build the project.",
       "enabled": true,
-      "command": "builtin:build_project"
+      "command": "builtin:build_project",
+      "usage": "skill build_project",
+      "arguments_required": false
     },
     {
       "name": "format_code",
       "description": "Format project source code.",
       "enabled": false,
-      "command": "builtin:format_code"
+      "command": "builtin:format_code",
+      "usage": "skill format_code",
+      "arguments_required": false
     },
     {
       "name": "run_tests",
       "description": "Run the tests.",
       "enabled": true,
-      "command": "builtin:run_tests"
+      "command": "builtin:run_tests",
+      "usage": "skill run_tests",
+      "arguments_required": false
     },
     {
       "name": "git_status",
       "description": "Show the current Git status.",
       "enabled": false,
-      "command": "builtin:git_status"
+      "command": "builtin:git_status",
+      "usage": "skill git_status",
+      "arguments_required": false
     }
   ]
 }
