@@ -1,8 +1,10 @@
 #include "tools/ToolDispatcher.h"
 
 #include <chrono>
+#include <filesystem>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 #include "context/ContextManager.h"
 #include "storage/HistoryStorage.h"
@@ -102,6 +104,25 @@ bool TryParseShellCommand(const std::string& input, std::string& command) {
     return false;
 }
 
+bool TryParseChangeDirectoryCommand(const std::string& command, std::string& directory) {
+    const std::string trimmed = Trim(command);
+
+    if (trimmed == "cd") {
+        directory.clear();
+        return true;
+    }
+
+    const std::string prefix = "cd ";
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    directory = Trim(trimmed.substr(prefix.size()));
+
+    // "shell cd src && ls"仍按一次普通 shell 命令执行
+    // 单独的cd改变会话目录
+    return directory.find_first_of("&|;\n\r") == std::string::npos;
+}
 bool TryParseReplayCommand(const std::string& input, std::string& task_id) {
     const std::string trimmed = Trim(input);
     const std::string prefix = "replay ";
@@ -225,7 +246,16 @@ std::string BuildTaskDetail(const devops::agent::Task& task, const std::string& 
 
 namespace devops::tools {
 
-ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_approved) const {
+ToolDispatcher::ToolDispatcher() {
+    std::error_code error;
+    shell_working_directory_ = std::filesystem::current_path(error);
+
+    if (error) {
+        shell_working_directory_ = ".";
+    }
+}
+
+ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_approved) {
     std::string path;
 
     if (input == "history") {
@@ -402,16 +432,47 @@ ToolResult ToolDispatcher::ExecuteEdit(const std::string& path, const std::strin
     return result;
 }
 
-ToolResult ToolDispatcher::ExecuteShell(const std::string& command,
-                                        bool permission_approved) const {
+ToolResult ToolDispatcher::ExecuteShell(const std::string& command, bool permission_approved) {
     const auto request = permission_manager_.EvaluateRisk("shell_exec", command);
     if (!permission_manager_.IsAutoApproved(request) && !permission_approved) {
         return NeedPermissionResult(request);
     }
 
     const auto started_at = std::chrono::steady_clock::now();
+
+    std::string directory;
+    if (TryParseChangeDirectoryCommand(command, directory)) {
+        ToolResult result;
+
+        if (directory.empty()) {
+            result.error = "Usage: shell cd <directory>";
+            return result;
+        }
+
+        namespace fs = std::filesystem;
+        const fs::path input_path(directory);
+        fs::path target =
+            input_path.is_absolute() ? input_path : shell_working_directory_ / input_path;
+
+        std::error_code error;
+        target = fs::weakly_canonical(target, error);
+        if (error || !fs::is_directory(target, error) || error) {
+            result.error = "Cannot change directory: " + target.string();
+            return result;
+        }
+
+        shell_working_directory_ = target;
+        result.success = true;
+        result.output = "Shell working directory: " + shell_working_directory_.string();
+        MarkExecution(result, "ShellSession",
+                      "cd " + directory + " ->" + shell_working_directory_.string(), started_at);
+        return result;
+    }
+    ShellOptions options;
+    options.workingDirectory = shell_working_directory_.string();
+
     ShellTool shell_tool;
-    const auto shell_result = shell_tool.Execute(command);
+    const auto shell_result = shell_tool.Execute(command, options);
 
     ToolResult result;
     result.success = shell_result.success;
@@ -428,7 +489,10 @@ ToolResult ToolDispatcher::ExecuteShell(const std::string& command,
             result.error += "\n" + shell_result.errorOutput;
         }
     }
-    MarkExecution(result, "ShellTool", "command=" + command, started_at);
+
+    MarkExecution(result, "ShellTool",
+                  "cwd=" + shell_working_directory_.string() + ", command = " + command,
+                  started_at);
     return result;
 }
 
@@ -525,8 +589,7 @@ ToolResult ToolDispatcher::ExecuteReplay(const std::string& task_id) const {
     return result;
 }
 
-ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id,
-                                        bool permission_approved) const {
+ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id, bool permission_approved) {
     storage::Storage storage;
     agent::Task task;
 
