@@ -6,6 +6,7 @@
 #include "agent/Task.h"
 #include "permission/RiskLevel.h"
 #include "tui/Colors.h"
+#include "storage/HistoryStorage.h"
 
 namespace {
 
@@ -119,6 +120,25 @@ void TuiApp::PrintWelcome() const {
     std::cout << Color::Yellow
               << "    read  write  edit  shell  history  context  replay  help  exit\n"
               << Color::Reset;
+    
+              try {
+        storage::Storage storage;
+        auto tasks = storage.LoadHistory();
+        int done_count = 0;
+        for (const auto& t : tasks) {
+            if (t.status == agent::TaskStatus::Done) {
+                done_count++;
+            }
+        }
+        std::cout << Color::Gray << "    📊 " << tasks.size() << " tasks recorded, "
+                  << done_count << " completed\n" << Color::Reset;
+    } catch (...) {
+        
+        // 如果读取失败，静默忽略
+    }
+
+
+    
     std::cout << "\n";
 }
 
