@@ -1,10 +1,14 @@
 #include "storage/HistoryStorage.h"
+#include "storage/json(useless).h"
 
 #include <fstream>
 #include <filesystem>
 #include <chrono>
 #include <iomanip>
 #include <sstream>
+
+
+using json = nlohmann::json;
 
 namespace devops::storage {
     
@@ -15,6 +19,10 @@ namespace fs = std::filesystem;
 
 
 //获取时间2026-07-08 14:30:25
+// ============================================================
+// 辅助函数
+// ============================================================
+
 std::string GetTimestamp() {
     auto now = std::chrono::system_clock::now();
     auto time_t = std::chrono::system_clock::to_time_t(now);
@@ -23,130 +31,6 @@ std::string GetTimestamp() {
     return ss.str();
 }
 
-//字符串特殊字符转义
-std::string EscapeJson(const std::string& s) {
-    std::string result;
-    for (char c : s) {
-        switch (c) {
-            case '"':  result += "\\\""; break;
-            case '\\': result += "\\\\"; break;
-            case '\n': result += "\\n"; break;
-            case '\r': result += "\\r"; break;
-            case '\t': result += "\\t"; break;
-            default:   result += c; break;
-        }
-    }
-    return result;
-}
-
-
-//JSON 转义反转义
-//还原操作
-std::string UnescapeJson(const std::string& s) {
-    std::string result;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '\\' && i + 1 < s.size()) {
-            switch (s[i + 1]) {
-                case '"':  result += '"';  i++; break;
-                case '\\': result += '\\'; i++; break;
-                case 'n':  result += '\n'; i++; break;
-                case 'r':  result += '\r'; i++; break;
-                case 't':  result += '\t'; i++; break;
-                default:   result += s[i]; break;
-            }
-        } else {
-            result += s[i];
-        }
-    }
-    return result;
-}
-
-
-
-//Task → JSON 字符串
-
-std::string TaskToJsonString(const agent::Task& task) {
-    std::ostringstream ss;
-    ss << "{";
-    ss << "\"id\":\"" << EscapeJson(task.id) << "\",";
-    ss << "\"input\":\"" << EscapeJson(task.input) << "\",";
-    ss << "\"status\":\"" << agent::ToString(task.status) << "\",";
-    ss << "\"result\":\"" << EscapeJson(task.result) << "\",";
-    ss << "\"error\":\"" << EscapeJson(task.error) << "\",";
-    ss << "\"steps\":[";
-    for (size_t i = 0; i < task.steps.size(); ++i) {
-        ss << "\"" << EscapeJson(task.steps[i]) << "\"";
-        if (i + 1 < task.steps.size()) ss << ",";
-    }
-    ss << "],";
-    ss << "\"timestamp\":\"" << GetTimestamp() << "\"";
-    ss << "}";
-    return ss.str();
-}
-
-//解析 JSON 对象中的字符串值
-std::string ExtractJsonString(const std::string& json, const std::string& key) {
-    std::string pattern = "\"" + key + "\":\"";
-    size_t start = json.find(pattern);
-    if (start == std::string::npos) return "";
-    start += pattern.size();
-    size_t end = start;
-    while (end < json.size()) {
-        if (json[end] == '\\' && end + 1 < json.size() && json[end + 1] == '"') {
-            end += 2;
-            continue;
-        }
-        if (json[end] == '"') break;
-        end++;
-    }
-    if (end == json.size()) return "";
-    return UnescapeJson(json.substr(start, end - start));
-}
-
-
-//解析 JSON 数组
-std::vector<std::string> ExtractJsonArray(const std::string& json, const std::string& key) {
-    std::vector<std::string> result;
-    std::string pattern = "\"" + key + "\":[";
-    size_t start = json.find(pattern);
-    if (start == std::string::npos) return result;
-    start += pattern.size();
-    size_t end = start;
-    int bracket_count = 1;
-    while (end < json.size() && bracket_count > 0) {
-        if (json[end] == '[') bracket_count++;
-        else if (json[end] == ']') bracket_count--;
-        end++;
-    }
-    if (bracket_count != 0) return result;
-    std::string array_str = json.substr(start, end - start - 1);
-    
-    // 解析数组中的每个字符串
-    size_t pos = 0;
-    while (pos < array_str.size()) {
-        while (pos < array_str.size() && (array_str[pos] == ' ' || array_str[pos] == ',')) pos++;
-        if (pos >= array_str.size()) break;
-        if (array_str[pos] != '"') break;
-        pos++;
-        size_t str_start = pos;
-        while (pos < array_str.size()) {
-            if (array_str[pos] == '\\' && pos + 1 < array_str.size() && array_str[pos + 1] == '"') {
-                pos += 2;
-                continue;
-            }
-            if (array_str[pos] == '"') break;
-            pos++;
-        }
-        if (pos >= array_str.size()) break;
-        std::string item = UnescapeJson(array_str.substr(str_start, pos - str_start));
-        result.push_back(item);
-        pos++;
-    }
-    return result;
-}
-
-
-//解析任务状态
 agent::TaskStatus ParseStatus(const std::string& status_str) {
     if (status_str == "waiting") return agent::TaskStatus::Waiting;
     if (status_str == "planning") return agent::TaskStatus::Planning;
@@ -157,18 +41,43 @@ agent::TaskStatus ParseStatus(const std::string& status_str) {
     return agent::TaskStatus::Waiting;
 }
 
+// ============================================================
+// Task ↔ JSON 转换（用 nlohmann/json）
+// ============================================================
 
+std::string TaskToJsonString(const agent::Task& task) {
+    json j;
+    j["id"] = task.id;
+    j["input"] = task.input;
+    j["status"] = agent::ToString(task.status);
+    j["result"] = task.result;
+    j["error"] = task.error;
+    j["steps"] = task.steps;
+    j["timestamp"] = GetTimestamp();
+    return j.dump();  // 直接输出 JSON 字符串
+}
 
-//JSON 字符串 → Task
 agent::Task JsonStringToTask(const std::string& json_str) {
-    agent::Task task;
-    task.id = ExtractJsonString(json_str, "id");
-    task.input = ExtractJsonString(json_str, "input");
-    task.status = ParseStatus(ExtractJsonString(json_str, "status"));
-    task.result = ExtractJsonString(json_str, "result");
-    task.error = ExtractJsonString(json_str, "error");
-    task.steps = ExtractJsonArray(json_str, "steps");
-    return task;
+    try {
+        json j = json::parse(json_str);
+        agent::Task task;
+        task.id = j.value("id", std::string(""));
+        task.input = j.value("input", std::string(""));
+        task.status = ParseStatus(j.value("status", std::string("waiting")));
+        task.result = j.value("result", std::string(""));
+        task.error = j.value("error", std::string(""));
+        
+        // 解析 steps 数组
+        if (j.contains("steps") && j["steps"].is_array()) {
+            for (size_t i = 0; i < j["steps"].size(); ++i) {
+                task.steps.push_back(j["steps"][i].get_string());
+            }
+        }
+        return task;
+    } catch (const std::exception& e) {
+        // 解析失败返回空任务
+        return agent::Task{};
+    }
 }
 
 
@@ -352,3 +261,5 @@ bool Storage::ClearHistory() {
 
 
 }
+
+
