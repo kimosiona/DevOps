@@ -653,6 +653,7 @@ ToolResult ToolDispatcher::ExecuteMcpCall(const std::string& tool_name,
     return result;
 }
 
+
 ToolResult ToolDispatcher::ExecutePwd() const {
     ToolResult result;
     result.success = true;

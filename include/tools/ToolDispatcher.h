@@ -25,6 +25,7 @@ class ToolDispatcher {
     ToolResult ExecuteHistory() const;
     ToolResult ExecuteHistoryDetail(const std::string& task_id) const;
     ToolResult ExecuteHistoryClear() const;
+    
     ToolResult ExecuteContext() const;
     ToolResult ExecuteContextClear() const;
     ToolResult ExecuteReplay(const std::string& task_id) const;

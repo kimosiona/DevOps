@@ -241,6 +241,7 @@ void TuiApp::PrintHelp(const std::string& command) const {
         std::cout << "\n";
         return;
     }
+    
 
     // 定义每个命令的帮助信息
     struct HelpEntry {
