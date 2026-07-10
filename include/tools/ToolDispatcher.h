@@ -29,6 +29,7 @@ class ToolDispatcher {
     ToolResult ExecuteContextClear() const;
     ToolResult ExecuteReplay(const std::string& task_id) const;
     ToolResult ExecuteRerun(const std::string& task_id, bool permission_approved = false);
+    ToolResult ExecuteMcpServers() const;
     ToolResult ExecuteMcpTools() const;
     ToolResult ExecuteMcpCall(const std::string& tool_name, const std::string& arguments) const;
 

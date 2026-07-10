@@ -1,0 +1,20 @@
+{
+  "servers": [
+    {
+      "name": "demo",
+      "description": "Local MCP demo server for tool discovery and call flow demo.",
+      "transport": "mock",
+      "endpoint": "local://demo",
+      "command": "",
+      "enabled": true
+    },
+    {
+      "name": "filesystem",
+      "description": "Example stdio MCP server configuration for future integration.",
+      "transport": "stdio",
+      "endpoint": "",
+      "command": "npx @modelcontextprotocol/server-filesystem .",
+      "enabled": false
+    }
+  ]
+}
