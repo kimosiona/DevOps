@@ -2,6 +2,7 @@
 
 #include <iostream>
 #include <string>
+#include <chrono>
 
 #include "agent/Task.h"
 #include "permission/RiskLevel.h"
@@ -54,47 +55,58 @@ int TuiApp::Run() {
                   << "\"" << Color::Reset << std::endl;
 
         // 执行任务
-        std::cout << Color::Yellow << "-> Planning..." << Color::Reset << "\n";
-        task = agent_.RunTask(task);
+auto start = std::chrono::steady_clock::now();   // 开始计时
+std::cout << Color::Yellow << "-> Planning..." << Color::Reset << "\n";
+task = agent_.RunTask(task);
+auto end = std::chrono::steady_clock::now();     // 结束计时
+auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
 
-        if (task.status == agent::TaskStatus::NeedPermission) {
-            const auto& request = task.permission_request;
+// 权限确认（如果有）
+if (task.status == agent::TaskStatus::NeedPermission) {
+    const auto& request = task.permission_request;
 
-            std::cout << "\n"
-                      << Color::BrightRed << "=== Permission Required ===" << Color::Reset << "\n";
-            std::cout << Color::Cyan << "Action:     " << Color::Reset << request.action << "\n";
-            std::cout << Color::Cyan << "Target:     " << Color::Reset << request.target << "\n";
-            std::cout << Color::Cyan << "Risk Level: " << Color::Reset;
+    std::cout << "\n"
+              << Color::BrightRed << "=== Permission Required ===" << Color::Reset << "\n";
+    std::cout << Color::Cyan << "Action:     " << Color::Reset << request.action << "\n";
+    std::cout << Color::Cyan << "Target:     " << Color::Reset << request.target << "\n";
+    std::cout << Color::Cyan << "Risk Level: " << Color::Reset;
 
-            // 风险等级用不同颜色(红绿黄)
-            if (request.risk_level == permission::RiskLevel::High) {
-                std::cout << Color::BrightRed;
-            } else if (request.risk_level == permission::RiskLevel::Medium) {
-                std::cout << Color::Yellow;
-            } else {
-                std::cout << Color::Green;
-            }
-            std::cout << permission::ToString(request.risk_level) << Color::Reset << "\n";
+    if (request.risk_level == permission::RiskLevel::High) {
+        std::cout << Color::BrightRed;
+    } else if (request.risk_level == permission::RiskLevel::Medium) {
+        std::cout << Color::Yellow;
+    } else {
+        std::cout << Color::Green;
+    }
+    std::cout << permission::ToString(request.risk_level) << Color::Reset << "\n";
 
-            std::cout << Color::Cyan << "Reason:     " << Color::Reset << request.reason << "\n";
-            std::cout << Color::Yellow << "Allow this operation? [y/N]: " << Color::Reset;
+    std::cout << Color::Cyan << "Reason:     " << Color::Reset << request.reason << "\n";
+    std::cout << Color::Yellow << "Allow this operation? [y/N]: " << Color::Reset;
 
-            std::string answer;
-            if (std::getline(std::cin, answer) && IsApprovedAnswer(answer)) {
-                task = agent_.RunTask(task, true);
-            } else {
-                task = agent_.DenyPermission(task);
-            }
-        }
+    std::string answer;
+    if (std::getline(std::cin, answer) && IsApprovedAnswer(answer)) {
+        // 重新执行（带计时）
+        auto start2 = std::chrono::steady_clock::now();
+        task = agent_.RunTask(task, true);
+        auto end2 = std::chrono::steady_clock::now();
+        duration = std::chrono::duration_cast<std::chrono::milliseconds>(end2 - start2);
+    } else {
+        task = agent_.DenyPermission(task);
+    }
+}
 
-        // 展示结果
-        if (task.status == agent::TaskStatus::Failed) {
-            std::cout << Color::BrightRed << "Error: " << Color::Reset << task.error << std::endl;
-        } else {
-            std::cout << Color::Cyan << "--- Output ---" << Color::Reset << "\n";
-            std::cout << task.result << std::endl;
-            std::cout << Color::Gray << "--- End ---" << Color::Reset << std::endl;
-        }
+// 显示执行耗时
+
+std::cout << Color::Gray << "    ⏱️  " << duration.count() << "ms" << Color::Reset << "\n";
+
+// 展示结果
+if (task.status == agent::TaskStatus::Failed) {
+    std::cout << Color::BrightRed << "Error: " << Color::Reset << task.error << std::endl;
+} else {
+    std::cout << Color::Cyan << "--- Output ---" << Color::Reset << "\n";
+    std::cout << task.result << std::endl;
+    std::cout << Color::Gray << "--- End ---" << Color::Reset << std::endl;
+}
     }
     return 0;
 }
@@ -133,7 +145,7 @@ void TuiApp::PrintWelcome() const {
         std::cout << Color::Gray << "    📊 " << tasks.size() << " tasks recorded, "
                   << done_count << " completed\n" << Color::Reset;
     } catch (...) {
-        
+
         // 如果读取失败，静默忽略
     }
 
