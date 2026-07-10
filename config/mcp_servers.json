@@ -10,11 +10,11 @@
     },
     {
       "name": "filesystem",
-      "description": "Example stdio MCP server configuration for future integration.",
+      "description": "Filesystem MCP server over stdio for real MCP tool discovery and tool calls.",
       "transport": "stdio",
       "endpoint": "",
-      "command": "npx @modelcontextprotocol/server-filesystem .",
-      "enabled": false
+      "command": "npx -y @modelcontextprotocol/server-filesystem .",
+      "enabled": true
     }
   ]
 }

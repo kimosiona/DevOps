@@ -1,6 +1,8 @@
 #pragma once
 
+#include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace devops::mcp {
@@ -39,7 +41,13 @@ struct McpCallResult {
 
 class McpClient {
    public:
+    struct SessionState;
+
     McpClient();
+    ~McpClient();
+
+    McpClient(const McpClient&) = delete;
+    McpClient& operator=(const McpClient&) = delete;
 
     std::vector<McpTool> ListTools() const;
     std::vector<McpServerState> ListServerStates() const;
@@ -47,8 +55,8 @@ class McpClient {
 
     const std::vector<McpServerConfig>& ListServers() const;
     const std::string& LastError() const;
-
    private:
+
     struct ToolResolution {
         bool success = false;
         const McpServerConfig* server = nullptr;
@@ -59,23 +67,29 @@ class McpClient {
     bool LoadConfig();
     bool LoadFromFile(const std::string& path);
     void LoadDefaultDemoServer();
+    void CloseSessions() const;
 
     static bool IsDemoServer(const McpServerConfig& server);
     static bool SupportsToolDiscovery(const McpServerConfig& server);
     static std::string BuildServerLocation(const McpServerConfig& server);
-    static std::string BuildServerStatus(const McpServerConfig& server);
-    static std::string BuildServerMessage(const McpServerConfig& server);
+    std::string BuildServerStatus(const McpServerConfig& server) const;
+    std::string BuildServerMessage(const McpServerConfig& server) const;
 
     std::vector<McpTool> BuildDemoTools(const McpServerConfig& server) const;
+    std::vector<McpTool> LoadToolsForServer(const McpServerConfig& server,
+                                            std::string& error) const;
     const McpServerConfig* FindServer(const std::string& server_name) const;
     std::vector<const McpServerConfig*> FindCandidateServersForTool(
         const std::string& tool_name) const;
     ToolResolution ResolveTool(const std::string& requested_name) const;
     McpCallResult CallDemoTool(const McpServerConfig& server, const std::string& tool_name,
                                const std::string& arguments) const;
+    McpCallResult CallStdioTool(const McpServerConfig& server, const std::string& tool_name,
+                                const std::string& arguments) const;
 
+    mutable std::unordered_map<std::string, std::unique_ptr<SessionState>> sessions_;
     std::vector<McpServerConfig> servers_;
-    std::string last_error_;
+    mutable std::string last_error_;
 };
 
 }  // namespace devops::mcp

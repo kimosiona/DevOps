@@ -622,6 +622,7 @@ ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id, bool permiss
 ToolResult ToolDispatcher::ExecuteMcpTools() const {
     const auto started_at = std::chrono::steady_clock::now();
     const auto tools = mcp_client_.ListTools();
+    const auto runtime_error = mcp_client_.LastError();
 
     ToolResult result;
     std::ostringstream output;
@@ -635,6 +636,9 @@ ToolResult ToolDispatcher::ExecuteMcpTools() const {
         if (!tool.usage.empty()) {
             output << "  Usage: " << tool.usage << "\n";
         }
+    }
+    if (!runtime_error.empty()) {
+        output << "Note: " << runtime_error << "\n";
     }
 
     result.success = true;
@@ -672,7 +676,11 @@ ToolResult ToolDispatcher::ExecuteMcpCall(const std::string& tool_name,
 
     ToolResult result;
     result.success = call_result.success;
-    result.output = call_result.output;
+    if (call_result.success) {
+        result.output = "=== MCP Call: " + tool_name + " ===\n";
+        result.output += call_result.output.empty() ? "MCP tool finished with no output."
+                                                    : call_result.output;
+    }
     result.error = call_result.error;
     MarkExecution(result, "McpClient", "tool=" + tool_name + ", arguments=" + arguments,
                   started_at);

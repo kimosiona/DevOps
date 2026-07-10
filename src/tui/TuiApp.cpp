@@ -198,7 +198,8 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp servers\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp tools\n" << Color::Reset;
-    std::cout << "  " << Color::Gray << "mcp call demo.echo hello\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "mcp call list_allowed_directories\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "mcp call read_file path=README.md\n" << Color::Reset;
 }
 
 void TuiApp::PrintHelp(const std::string& command) const {
@@ -297,7 +298,8 @@ void TuiApp::PrintHelp(const std::string& command) const {
         {"mcp",
          "mcp servers | mcp tools | mcp call <tool> [args]",
          "Lists MCP servers, lists discoverable tools, or calls one MCP tool.",
-         {"mcp servers", "mcp tools", "mcp call demo.echo hello", "mcp call demo.project_info"},
+         {"mcp servers", "mcp tools", "mcp call list_allowed_directories",
+          "mcp call read_file path=README.md"},
          {"mcp_tools", "mcp_servers"}},
         {"exit", "exit", "Exits the AI Coding Agent application.", {"exit", "quit"}, {"quit"}},
         {"help",
