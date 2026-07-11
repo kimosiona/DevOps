@@ -41,8 +41,11 @@ target_link_libraries(devops_app PRIVATE devops_core)
 include(CTest)
 
 if(BUILD_TESTING)
+    add_executable(mcp_test_server tests/fixtures/McpTestServer.cpp)
+
     add_executable(devops_tests tests/CoreTests.cpp)
     target_link_libraries(devops_tests PRIVATE devops_core)
+    add_dependencies(devops_tests mcp_test_server)
 
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-workdir")
     add_test(NAME devops_core_tests COMMAND devops_tests)

@@ -7,6 +7,7 @@
 #include "agent/Agent.h"
 #include "agent/Task.h"
 #include "context/ContextManager.h"
+#include "mcp/McpClient.h"
 #include "permission/PermissionManager.h"
 #include "permission/RiskLevel.h"
 #include "skills/SkillRegistry.h"
@@ -32,19 +33,72 @@ std::string ReadTextFile(const std::string& path) {
     return content.str();
 }
 
+std::string EscapeJson(const std::string& value) {
+    std::string escaped;
+    for (char character : value) {
+        if (character == '\\' || character == '"') {
+            escaped.push_back('\\');
+        }
+        escaped.push_back(character);
+    }
+    return escaped;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char* argv[]) {
     namespace fs = std::filesystem;
     using devops::agent::Task;
     using devops::agent::TaskStatus;
 
     std::error_code error_code;
     fs::remove_all("data", error_code);
-    fs::remove_all("logs", error_code);
+    fs::remove("logs/execution.log", error_code);
     fs::remove("flow.txt", error_code);
 
     devops::tools::ToolDispatcher dispatcher;
+
+    const auto fixture_server =
+        fs::absolute(argc > 0 ? fs::path(argv[0]) : fs::path("devops_tests")).parent_path() /
+        "mcp_test_server";
+    const std::string quoted_fixture_command = "\"" + fixture_server.string() + "\"";
+    {
+        std::ofstream config("mcp-fixture-config.json");
+        config << "{\"servers\":[{\"name\":\"fixture\",\"transport\":\"stdio\","
+               << "\"command\":\"" << EscapeJson(quoted_fixture_command)
+               << "\",\"enabled\":true}]}";
+    }
+    {
+        devops::mcp::McpClient fixture_client("mcp-fixture-config.json");
+        const auto tools = fixture_client.ListTools();
+        Check(tools.size() == 1 && tools[0].name == "echo",
+              "MCP client should discover tools from a stdio server");
+        const auto call = fixture_client.CallTool("fixture.echo", "text=hello");
+        Check(call.success && call.output.find("fixture: hello") != std::string::npos,
+              "MCP client should call a discovered stdio tool");
+    }
+    {
+        std::ofstream config("mcp-failing-config.json");
+        config << "{\"servers\":[{\"name\":\"failing\",\"transport\":\"stdio\","
+               << "\"command\":\"" << EscapeJson(quoted_fixture_command + " --fail")
+               << "\",\"enabled\":true}]}";
+    }
+    {
+        devops::mcp::McpClient failing_client("mcp-failing-config.json");
+        Check(failing_client.ListTools().empty(),
+              "MCP client should not report tools from a failed server");
+        Check(failing_client.LastError().find("fixture startup failure") != std::string::npos,
+              "MCP startup errors should include captured server stderr");
+    }
+
+    const auto demo_mcp = dispatcher.Execute("mcp call demo.echo permission-check");
+    Check(demo_mcp.success, "built-in read-only MCP demo tool should run without confirmation");
+    const auto mcp_write_request =
+        dispatcher.Execute("mcp call filesystem.write_file path=mcp-test.txt content=hello");
+    Check(mcp_write_request.need_permission,
+          "mutating MCP tools should require explicit permission");
+    Check(mcp_write_request.permission_request.risk_level == devops::permission::RiskLevel::High,
+          "mutating MCP tools should be classified as high risk");
 
     fs::remove_all("shell-cd-fixture", error_code);
     fs::create_directories("shell-cd-fixture", error_code);
@@ -315,10 +369,12 @@ int main() {
 
     fs::remove("flow.txt", error_code);
     fs::remove("permission-test-rules.json", error_code);
+    fs::remove("mcp-fixture-config.json", error_code);
+    fs::remove("mcp-failing-config.json", error_code);
     fs::remove("data/context-test.txt", error_code);
     fs::remove("data/context-test-corrupt.txt", error_code);
     fs::remove_all("data", error_code);
-    fs::remove_all("logs", error_code);
+    fs::remove("logs/execution.log", error_code);
 
     if (failures != 0) {
         std::cerr << failures << " test(s) failed\n";

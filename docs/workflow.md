@@ -7,7 +7,8 @@ flowchart LR
     D -->|skill xxx| R["SkillRegistry"]
     R --> E["SkillExecutor"]
     E --> D
-    D -->|mcp call| M["McpClient"]
+    D -->|mcp call| P
+    P --> M["McpClient"]
     X --> A
     M --> A
     A --> L["Logger + Context + History"]

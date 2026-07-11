@@ -188,6 +188,10 @@ McpTool
 
 ```text
 MCP 命令
+- mcp servers
 - mcp tools
-- mcp call <tool-name> [arguments]
+- mcp call <server.tool-name> [arguments]
+
+只读 MCP 工具可以自动执行；修改型和未知 MCP 工具通过 `PermissionManager`
+返回高风险确认请求，用户批准后才会调用 MCP Server。
 ```
