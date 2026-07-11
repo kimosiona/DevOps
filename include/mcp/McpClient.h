@@ -44,6 +44,7 @@ class McpClient {
     struct SessionState;
 
     McpClient();
+    explicit McpClient(const std::string& config_path);
     ~McpClient();
 
     McpClient(const McpClient&) = delete;
@@ -55,8 +56,8 @@ class McpClient {
 
     const std::vector<McpServerConfig>& ListServers() const;
     const std::string& LastError() const;
-   private:
 
+   private:
     struct ToolResolution {
         bool success = false;
         const McpServerConfig* server = nullptr;

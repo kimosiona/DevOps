@@ -93,11 +93,11 @@ MCP 是底层外部工具接入层。MCP 工具先作为 `ToolDispatcher` 可调
 
 ```text
 直接 MCP 调用：
-TUI -> Agent -> ToolDispatcher -> McpClient -> MCP Tool
+TUI -> Agent -> ToolDispatcher -> PermissionManager -> McpClient -> MCP Tool
 
 Skill 包装 MCP：
 TUI -> Agent -> ToolDispatcher -> SkillRegistry -> McpSkillExecutor
-    -> ToolDispatcher -> McpClient -> MCP Tool
+    -> ToolDispatcher -> PermissionManager -> McpClient -> MCP Tool
 ```
 
 MCP 是底层工具能力；Skill 可以选择性封装 MCP。
@@ -113,11 +113,12 @@ TUI -> Agent -> ToolDispatcher -> SkillRegistry -> SkillExecutor
     -> ToolDispatcher -> PermissionManager -> Concrete Tool -> TUI
 
 MCP：
-TUI -> Agent -> ToolDispatcher -> McpClient -> MCP Tool -> TUI
+TUI -> Agent -> ToolDispatcher -> PermissionManager -> McpClient -> MCP Tool -> TUI
 ```
 
 - 所有最终工具执行结果统一经过日志、任务状态和历史记录。
 - 高风险 shell / 文件操作仍由 `PermissionManager` 判断，TUI 负责询问用户确认。
+- 已知只读 MCP 工具自动通过；修改型或未知 MCP 工具默认按高风险处理。
 - 后续 MCP Skill 也必须回到 `ToolDispatcher`，保证权限、日志与错误处理一致。
 
 ### Permission

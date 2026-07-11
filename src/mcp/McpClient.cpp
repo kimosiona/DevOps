@@ -1,8 +1,8 @@
 #include "mcp/McpClient.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -101,7 +101,9 @@ struct JsonValue {
     std::map<std::string, JsonValue> object_value;
     std::vector<JsonValue> array_value;
 
-    static JsonValue MakeNull() { return {}; }
+    static JsonValue MakeNull() {
+        return {};
+    }
 
     static JsonValue MakeBool(bool value) {
         JsonValue json;
@@ -136,12 +138,24 @@ struct JsonValue {
         return json;
     }
 
-    bool IsNull() const { return type == JsonType::kNull; }
-    bool IsBool() const { return type == JsonType::kBool; }
-    bool IsNumber() const { return type == JsonType::kNumber; }
-    bool IsString() const { return type == JsonType::kString; }
-    bool IsObject() const { return type == JsonType::kObject; }
-    bool IsArray() const { return type == JsonType::kArray; }
+    bool IsNull() const {
+        return type == JsonType::kNull;
+    }
+    bool IsBool() const {
+        return type == JsonType::kBool;
+    }
+    bool IsNumber() const {
+        return type == JsonType::kNumber;
+    }
+    bool IsString() const {
+        return type == JsonType::kString;
+    }
+    bool IsObject() const {
+        return type == JsonType::kObject;
+    }
+    bool IsArray() const {
+        return type == JsonType::kArray;
+    }
 };
 
 class JsonParser {
@@ -396,8 +410,7 @@ class JsonParser {
 
         if (position_ < text_.size() && (text_[position_] == 'e' || text_[position_] == 'E')) {
             ++position_;
-            if (position_ < text_.size() &&
-                (text_[position_] == '+' || text_[position_] == '-')) {
+            if (position_ < text_.size() && (text_[position_] == '+' || text_[position_] == '-')) {
                 ++position_;
             }
             while (position_ < text_.size() &&
@@ -620,9 +633,8 @@ std::vector<std::string> TokenizeKeyValueArguments(const std::string& arguments,
 }
 
 std::string StripMatchingQuotes(const std::string& value) {
-    if (value.size() >= 2 &&
-        ((value.front() == '"' && value.back() == '"') ||
-         (value.front() == '\'' && value.back() == '\''))) {
+    if (value.size() >= 2 && ((value.front() == '"' && value.back() == '"') ||
+                              (value.front() == '\'' && value.back() == '\''))) {
         return value.substr(1, value.size() - 2);
     }
     return value;
@@ -765,7 +777,8 @@ bool TryParseSinglePositionalArgument(const std::string& arguments,
 
     std::string token_error;
     const auto tokens = TokenizeKeyValueArguments(Trim(arguments), token_error);
-    if (!token_error.empty() || tokens.size() != 1 || tokens.front().find('=') != std::string::npos) {
+    if (!token_error.empty() || tokens.size() != 1 ||
+        tokens.front().find('=') != std::string::npos) {
         return false;
     }
 
@@ -782,14 +795,15 @@ bool TryParseSinglePositionalArgument(const std::string& arguments,
 
     const std::string field = required_fields.front();
     const JsonValue* properties = GetObjectField(schema, "properties");
-    const JsonValue* property_schema = properties == nullptr ? nullptr : GetObjectField(*properties, field);
+    const JsonValue* property_schema =
+        properties == nullptr ? nullptr : GetObjectField(*properties, field);
     const std::string property_type =
         property_schema == nullptr ? "" : GetStringField(*property_schema, "type");
 
     JsonValue value;
     const std::string raw_value = StripMatchingQuotes(tokens.front());
-    if (property_type == "array" && !(raw_value.size() >= 2 && raw_value.front() == '[' &&
-                                      raw_value.back() == ']')) {
+    if (property_type == "array" &&
+        !(raw_value.size() >= 2 && raw_value.front() == '[' && raw_value.back() == ']')) {
         value = JsonValue::MakeArray();
         value.array_value.push_back(JsonValue::MakeString(raw_value));
     } else if (!TryParseLooseScalar(raw_value, value)) {
@@ -839,7 +853,7 @@ std::string BuildToolUsageFromSchema(const std::string& tool_name, const JsonVal
         const JsonValue* property_schema = GetObjectField(*properties, field);
         usage << " " << field << "="
               << BuildExampleValue(field, property_schema == nullptr ? JsonValue::MakeObject()
-                                                                      : *property_schema);
+                                                                     : *property_schema);
     }
 
     return usage.str();
@@ -929,6 +943,7 @@ struct McpClient::SessionState {
     int next_request_id = 1;
     std::string negotiated_protocol_version = kMcpProtocolVersion;
     std::string pending_stdout;
+    std::string pending_stderr;
     std::string runtime_error;
     std::vector<McpTool> cached_tools;
 
@@ -937,10 +952,12 @@ struct McpClient::SessionState {
     HANDLE thread_handle = nullptr;
     HANDLE stdin_write = nullptr;
     HANDLE stdout_read = nullptr;
+    HANDLE stderr_read = nullptr;
 #else
     pid_t process_id = -1;
     int stdin_write = -1;
     int stdout_read = -1;
+    int stderr_read = -1;
 #endif
 };
 
@@ -955,6 +972,10 @@ void CloseSessionHandles(McpClient::SessionState& session) {
     if (session.stdout_read != nullptr) {
         CloseHandle(session.stdout_read);
         session.stdout_read = nullptr;
+    }
+    if (session.stderr_read != nullptr) {
+        CloseHandle(session.stderr_read);
+        session.stderr_read = nullptr;
     }
     if (session.thread_handle != nullptr) {
         CloseHandle(session.thread_handle);
@@ -978,6 +999,10 @@ void CloseSessionHandles(McpClient::SessionState& session) {
         close(session.stdout_read);
         session.stdout_read = -1;
     }
+    if (session.stderr_read != -1) {
+        close(session.stderr_read);
+        session.stderr_read = -1;
+    }
     if (session.process_id > 0) {
         int status = 0;
         if (waitpid(session.process_id, &status, WNOHANG) == 0) {
@@ -997,6 +1022,7 @@ void CloseSessionHandles(McpClient::SessionState& session) {
     session.tools_loaded = false;
     session.cached_tools.clear();
     session.pending_stdout.clear();
+    session.pending_stderr.clear();
 }
 
 bool LaunchStdioServer(const McpServerConfig& server, McpClient::SessionState& session,
@@ -1016,6 +1042,8 @@ bool LaunchStdioServer(const McpServerConfig& server, McpClient::SessionState& s
     HANDLE child_stdout_write = nullptr;
     HANDLE child_stdin_read = nullptr;
     HANDLE child_stdin_write = nullptr;
+    HANDLE child_stderr_read = nullptr;
+    HANDLE child_stderr_write = nullptr;
 
     if (!CreatePipe(&child_stdout_read, &child_stdout_write, &security_attributes, 0)) {
         error = "Failed to create MCP stdout pipe.";
@@ -1027,15 +1055,18 @@ bool LaunchStdioServer(const McpServerConfig& server, McpClient::SessionState& s
         error = "Failed to create MCP stdin pipe.";
         return false;
     }
+    if (!CreatePipe(&child_stderr_read, &child_stderr_write, &security_attributes, 0)) {
+        CloseHandle(child_stdout_read);
+        CloseHandle(child_stdout_write);
+        CloseHandle(child_stdin_read);
+        CloseHandle(child_stdin_write);
+        error = "Failed to create MCP stderr pipe.";
+        return false;
+    }
 
     SetHandleInformation(child_stdout_read, HANDLE_FLAG_INHERIT, 0);
     SetHandleInformation(child_stdin_write, HANDLE_FLAG_INHERIT, 0);
-
-    HANDLE null_stderr =
-        CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    HANDLE stderr_handle = null_stderr == INVALID_HANDLE_VALUE ? GetStdHandle(STD_ERROR_HANDLE)
-                                                               : null_stderr;
+    SetHandleInformation(child_stderr_read, HANDLE_FLAG_INHERIT, 0);
 
     std::string command_line = "cmd.exe /c " + server.command;
     std::string working_directory = std::filesystem::current_path().string();
@@ -1049,22 +1080,22 @@ bool LaunchStdioServer(const McpServerConfig& server, McpClient::SessionState& s
     startup_info.dwFlags = STARTF_USESTDHANDLES;
     startup_info.hStdInput = child_stdin_read;
     startup_info.hStdOutput = child_stdout_write;
-    startup_info.hStdError = stderr_handle;
+    startup_info.hStdError = child_stderr_write;
 
     const BOOL created =
         CreateProcessA(nullptr, command_line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
                        nullptr, working_directory.c_str(), &startup_info, &process_info);
+    const DWORD create_error = created ? ERROR_SUCCESS : GetLastError();
 
     CloseHandle(child_stdin_read);
     CloseHandle(child_stdout_write);
-    if (null_stderr != INVALID_HANDLE_VALUE) {
-        CloseHandle(null_stderr);
-    }
+    CloseHandle(child_stderr_write);
 
     if (!created) {
         CloseHandle(child_stdout_read);
         CloseHandle(child_stdin_write);
-        error = "Failed to launch MCP stdio server: " + std::to_string(GetLastError());
+        CloseHandle(child_stderr_read);
+        error = "Failed to launch MCP stdio server: " + std::to_string(create_error);
         return false;
     }
 
@@ -1072,9 +1103,11 @@ bool LaunchStdioServer(const McpServerConfig& server, McpClient::SessionState& s
     session.thread_handle = process_info.hThread;
     session.stdin_write = child_stdin_write;
     session.stdout_read = child_stdout_read;
+    session.stderr_read = child_stderr_read;
 #else
     int stdin_pipe[2];
     int stdout_pipe[2];
+    int stderr_pipe[2];
 
     if (pipe(stdin_pipe) == -1) {
         error = "Failed to create MCP stdin pipe.";
@@ -1086,6 +1119,14 @@ bool LaunchStdioServer(const McpServerConfig& server, McpClient::SessionState& s
         error = "Failed to create MCP stdout pipe.";
         return false;
     }
+    if (pipe(stderr_pipe) == -1) {
+        close(stdin_pipe[0]);
+        close(stdin_pipe[1]);
+        close(stdout_pipe[0]);
+        close(stdout_pipe[1]);
+        error = "Failed to create MCP stderr pipe.";
+        return false;
+    }
 
     const pid_t pid = fork();
     if (pid == -1) {
@@ -1093,6 +1134,8 @@ bool LaunchStdioServer(const McpServerConfig& server, McpClient::SessionState& s
         close(stdin_pipe[1]);
         close(stdout_pipe[0]);
         close(stdout_pipe[1]);
+        close(stderr_pipe[0]);
+        close(stderr_pipe[1]);
         error = "Failed to fork MCP stdio server.";
         return false;
     }
@@ -1100,18 +1143,15 @@ bool LaunchStdioServer(const McpServerConfig& server, McpClient::SessionState& s
     if (pid == 0) {
         close(stdin_pipe[1]);
         close(stdout_pipe[0]);
+        close(stderr_pipe[0]);
 
         dup2(stdin_pipe[0], STDIN_FILENO);
         dup2(stdout_pipe[1], STDOUT_FILENO);
-
-        const int null_stderr = open("/dev/null", O_WRONLY);
-        if (null_stderr >= 0) {
-            dup2(null_stderr, STDERR_FILENO);
-            close(null_stderr);
-        }
+        dup2(stderr_pipe[1], STDERR_FILENO);
 
         close(stdin_pipe[0]);
         close(stdout_pipe[1]);
+        close(stderr_pipe[1]);
 
         execl("/bin/sh", "sh", "-c", server.command.c_str(), nullptr);
         _exit(127);
@@ -1119,18 +1159,90 @@ bool LaunchStdioServer(const McpServerConfig& server, McpClient::SessionState& s
 
     close(stdin_pipe[0]);
     close(stdout_pipe[1]);
+    close(stderr_pipe[1]);
 
     session.process_id = pid;
     session.stdin_write = stdin_pipe[1];
     session.stdout_read = stdout_pipe[0];
+    session.stderr_read = stderr_pipe[0];
+    signal(SIGPIPE, SIG_IGN);
 #endif
 
     session.launched = true;
     session.runtime_error.clear();
     session.pending_stdout.clear();
+    session.pending_stderr.clear();
     session.tools_loaded = false;
     session.cached_tools.clear();
     return true;
+}
+
+void AppendCapturedStderr(McpClient::SessionState& session, const char* data, std::size_t size) {
+    constexpr std::size_t kMaxCapturedStderr = 16 * 1024;
+    session.pending_stderr.append(data, size);
+    if (session.pending_stderr.size() > kMaxCapturedStderr) {
+        session.pending_stderr.erase(0, session.pending_stderr.size() - kMaxCapturedStderr);
+    }
+}
+
+void DrainAvailableStderr(McpClient::SessionState& session) {
+#ifdef _WIN32
+    if (session.stderr_read == nullptr) {
+        return;
+    }
+
+    while (true) {
+        DWORD available = 0;
+        if (!PeekNamedPipe(session.stderr_read, nullptr, 0, nullptr, &available, nullptr) ||
+            available == 0) {
+            return;
+        }
+
+        char buffer[512];
+        DWORD bytes_read = 0;
+        const DWORD requested = std::min<DWORD>(available, sizeof(buffer));
+        if (!ReadFile(session.stderr_read, buffer, requested, &bytes_read, nullptr) ||
+            bytes_read == 0) {
+            return;
+        }
+        AppendCapturedStderr(session, buffer, bytes_read);
+    }
+#else
+    if (session.stderr_read == -1) {
+        return;
+    }
+
+    while (true) {
+        fd_set read_set;
+        FD_ZERO(&read_set);
+        FD_SET(session.stderr_read, &read_set);
+        timeval timeout{0, 0};
+        const int ready = select(session.stderr_read + 1, &read_set, nullptr, nullptr, &timeout);
+        if (ready <= 0) {
+            return;
+        }
+
+        char buffer[512];
+        const ssize_t bytes_read = read(session.stderr_read, buffer, sizeof(buffer));
+        if (bytes_read > 0) {
+            AppendCapturedStderr(session, buffer, static_cast<std::size_t>(bytes_read));
+            continue;
+        }
+        if (bytes_read == 0) {
+            close(session.stderr_read);
+            session.stderr_read = -1;
+        }
+        return;
+    }
+#endif
+}
+
+void AppendServerStderrToError(McpClient::SessionState& session, std::string& error) {
+    DrainAvailableStderr(session);
+    const std::string stderr_output = Trim(session.pending_stderr);
+    if (!stderr_output.empty()) {
+        error += "\nMCP server stderr:\n" + stderr_output;
+    }
 }
 
 bool WriteToServer(McpClient::SessionState& session, const std::string& message,
@@ -1147,9 +1259,9 @@ bool WriteToServer(McpClient::SessionState& session, const std::string& message,
     while (total_written < line.size()) {
         DWORD bytes_written = 0;
         if (!WriteFile(session.stdin_write, line.data() + total_written,
-                       static_cast<DWORD>(line.size() - total_written), &bytes_written,
-                       nullptr)) {
+                       static_cast<DWORD>(line.size() - total_written), &bytes_written, nullptr)) {
             error = "Failed to write to MCP stdio server.";
+            AppendServerStderrToError(session, error);
             return false;
         }
         total_written += bytes_written;
@@ -1161,6 +1273,7 @@ bool WriteToServer(McpClient::SessionState& session, const std::string& message,
             write(session.stdin_write, line.data() + total_written, line.size() - total_written);
         if (bytes_written <= 0) {
             error = "Failed to write to MCP stdio server.";
+            AppendServerStderrToError(session, error);
             return false;
         }
         total_written += static_cast<std::size_t>(bytes_written);
@@ -1185,6 +1298,7 @@ bool ReadLineFromServer(McpClient::SessionState& session, std::string& line, std
         }
 
 #ifdef _WIN32
+        DrainAvailableStderr(session);
         DWORD available = 0;
         if (!PeekNamedPipe(session.stdout_read, nullptr, 0, nullptr, &available, nullptr)) {
             if (!session.pending_stdout.empty()) {
@@ -1193,6 +1307,7 @@ bool ReadLineFromServer(McpClient::SessionState& session, std::string& line, std
                 return true;
             }
             error = "Failed to read from MCP stdio server.";
+            AppendServerStderrToError(session, error);
             return false;
         }
 
@@ -1206,6 +1321,7 @@ bool ReadLineFromServer(McpClient::SessionState& session, std::string& line, std
         DWORD bytes_read = 0;
         if (!ReadFile(session.stdout_read, buffer.data(), available, &bytes_read, nullptr)) {
             error = "Failed to read from MCP stdio server.";
+            AppendServerStderrToError(session, error);
             return false;
         }
         session.pending_stdout.append(buffer.data(), bytes_read);
@@ -1213,17 +1329,30 @@ bool ReadLineFromServer(McpClient::SessionState& session, std::string& line, std
         fd_set read_set;
         FD_ZERO(&read_set);
         FD_SET(session.stdout_read, &read_set);
+        if (session.stderr_read != -1) {
+            FD_SET(session.stderr_read, &read_set);
+        }
 
         timeval timeout;
         timeout.tv_sec = 0;
         timeout.tv_usec = static_cast<suseconds_t>(kIoPollInterval.count() * 1000);
 
-        const int ready = select(session.stdout_read + 1, &read_set, nullptr, nullptr, &timeout);
+        const int highest_fd = session.stderr_read == -1
+                                   ? session.stdout_read
+                                   : std::max(session.stdout_read, session.stderr_read);
+        const int ready = select(highest_fd + 1, &read_set, nullptr, nullptr, &timeout);
         if (ready < 0) {
             error = "Failed to read from MCP stdio server.";
+            AppendServerStderrToError(session, error);
             return false;
         }
         if (ready == 0) {
+            continue;
+        }
+        if (session.stderr_read != -1 && FD_ISSET(session.stderr_read, &read_set)) {
+            DrainAvailableStderr(session);
+        }
+        if (!FD_ISSET(session.stdout_read, &read_set)) {
             continue;
         }
 
@@ -1231,6 +1360,7 @@ bool ReadLineFromServer(McpClient::SessionState& session, std::string& line, std
         const ssize_t bytes_read = read(session.stdout_read, buffer, sizeof(buffer));
         if (bytes_read < 0) {
             error = "Failed to read from MCP stdio server.";
+            AppendServerStderrToError(session, error);
             return false;
         }
         if (bytes_read == 0) {
@@ -1240,6 +1370,7 @@ bool ReadLineFromServer(McpClient::SessionState& session, std::string& line, std
                 return true;
             }
             error = "MCP stdio server closed the output pipe.";
+            AppendServerStderrToError(session, error);
             return false;
         }
         session.pending_stdout.append(buffer, static_cast<std::size_t>(bytes_read));
@@ -1247,6 +1378,7 @@ bool ReadLineFromServer(McpClient::SessionState& session, std::string& line, std
     }
 
     error = "Timed out while waiting for MCP server response.";
+    AppendServerStderrToError(session, error);
     return false;
 }
 
@@ -1257,9 +1389,8 @@ JsonValue BuildRootsListResult() {
     JsonValue root = JsonValue::MakeObject();
     const auto current = std::filesystem::current_path();
     root.object_value["uri"] = JsonValue::MakeString(BuildFileUri(current));
-    root.object_value["name"] = JsonValue::MakeString(current.filename().string().empty()
-                                                          ? current.string()
-                                                          : current.filename().string());
+    root.object_value["name"] = JsonValue::MakeString(
+        current.filename().string().empty() ? current.string() : current.filename().string());
     roots.array_value.push_back(std::move(root));
 
     result.object_value["roots"] = std::move(roots);
@@ -1345,8 +1476,7 @@ bool SendRequestAndWait(McpClient::SessionState& session, JsonValue request, Jso
         }
 
         const JsonValue* incoming_id = GetObjectField(incoming, "id");
-        const std::string incoming_id_key =
-            incoming_id == nullptr ? "" : JsonIdToKey(*incoming_id);
+        const std::string incoming_id_key = incoming_id == nullptr ? "" : JsonIdToKey(*incoming_id);
         if (!incoming_id_key.empty() && incoming_id_key == request_id &&
             (GetObjectField(incoming, "result") != nullptr ||
              GetObjectField(incoming, "error") != nullptr)) {
@@ -1406,7 +1536,8 @@ bool EnsureSessionReady(const McpServerConfig& server, McpClient::SessionState& 
     }
 
     const JsonValue* result = GetObjectField(initialize_response, "result");
-    const std::string protocol_version = result == nullptr ? "" : GetStringField(*result, "protocolVersion");
+    const std::string protocol_version =
+        result == nullptr ? "" : GetStringField(*result, "protocolVersion");
     if (!protocol_version.empty()) {
         session.negotiated_protocol_version = protocol_version;
     }
@@ -1467,9 +1598,22 @@ std::vector<McpTool> ParseToolsFromResponse(const JsonValue& response, std::stri
 
 }  // namespace
 
-McpClient::McpClient() { LoadConfig(); }
+McpClient::McpClient() {
+    LoadConfig();
+}
 
-McpClient::~McpClient() { CloseSessions(); }
+McpClient::McpClient(const std::string& config_path) {
+    if (!LoadFromFile(config_path)) {
+        LoadDefaultDemoServer();
+        if (last_error_.empty()) {
+            last_error_ = "Unable to load MCP config: " + config_path;
+        }
+    }
+}
+
+McpClient::~McpClient() {
+    CloseSessions();
+}
 
 std::vector<McpTool> McpClient::ListTools() const {
     std::vector<McpTool> tools;
@@ -1537,9 +1681,13 @@ McpCallResult McpClient::CallTool(const std::string& name, const std::string& ar
     return result;
 }
 
-const std::vector<McpServerConfig>& McpClient::ListServers() const { return servers_; }
+const std::vector<McpServerConfig>& McpClient::ListServers() const {
+    return servers_;
+}
 
-const std::string& McpClient::LastError() const { return last_error_; }
+const std::string& McpClient::LastError() const {
+    return last_error_;
+}
 
 bool McpClient::LoadConfig() {
     const std::vector<std::string> paths = {
@@ -1713,7 +1861,8 @@ std::vector<McpTool> McpClient::BuildDemoTools(const McpServerConfig& server) co
     return {
         {server.name + ".echo", "Return the provided text for MCP connectivity checks.",
          "mcp call " + server.name + ".echo <text>", server.name, R"({"type":"string"})"},
-        {server.name + ".project_info", "Show basic information about this AI Coding Agent project.",
+        {server.name + ".project_info",
+         "Show basic information about this AI Coding Agent project.",
          "mcp call " + server.name + ".project_info", server.name, R"({"type":"object"})"},
     };
 }
@@ -1877,8 +2026,7 @@ McpClient::ToolResolution McpClient::ResolveTool(const std::string& requested_na
     return {true, matches.front(), requested_name, ""};
 }
 
-McpCallResult McpClient::CallDemoTool(const McpServerConfig& server,
-                                      const std::string& tool_name,
+McpCallResult McpClient::CallDemoTool(const McpServerConfig& server, const std::string& tool_name,
                                       const std::string& arguments) const {
     McpCallResult result;
 
@@ -1890,9 +2038,14 @@ McpCallResult McpClient::CallDemoTool(const McpServerConfig& server,
 
     if (tool_name == "project_info") {
         result.success = true;
-        result.output = "MCP server: " + server.name + "\n"
-                        "Transport: " + server.transport + "\n"
-                        "Location: " + BuildServerLocation(server) + "\n"
+        result.output = "MCP server: " + server.name +
+                        "\n"
+                        "Transport: " +
+                        server.transport +
+                        "\n"
+                        "Location: " +
+                        BuildServerLocation(server) +
+                        "\n"
                         "Project: AI Coding Agent\n"
                         "Language: C++17\n"
                         "Interface: terminal TUI\n"
@@ -1956,8 +2109,8 @@ McpCallResult McpClient::CallStdioTool(const McpServerConfig& server, const std:
 
     const JsonValue* response_error = GetObjectField(response, "error");
     if (response_error != nullptr) {
-        result.error = "MCP tool call failed for '" + tool_name + "': " +
-                       FormatMcpProtocolError(*response_error) + "\n" +
+        result.error = "MCP tool call failed for '" + tool_name +
+                       "': " + FormatMcpProtocolError(*response_error) + "\n" +
                        BuildArgumentHelp(tool_name, usage);
         session->runtime_error = result.error;
         last_error_ = result.error;
@@ -1966,8 +2119,8 @@ McpCallResult McpClient::CallStdioTool(const McpServerConfig& server, const std:
 
     const JsonValue* response_result = GetObjectField(response, "result");
     if (response_result == nullptr || !response_result->IsObject()) {
-        result.error = "MCP tool call failed for '" + tool_name +
-                       "': response is missing result object.";
+        result.error =
+            "MCP tool call failed for '" + tool_name + "': response is missing result object.";
         session->runtime_error = result.error;
         last_error_ = result.error;
         return result;
@@ -1976,10 +2129,10 @@ McpCallResult McpClient::CallStdioTool(const McpServerConfig& server, const std:
     const bool is_error = GetBoolField(*response_result, "isError", false);
     const std::string formatted_output = FormatToolContent(*response_result);
     if (is_error) {
-        result.error = "MCP tool returned an error for '" + tool_name + "':\n" +
-                       (formatted_output.empty() ? SerializeJson(*response_result)
-                                                 : formatted_output) +
-                       "\n" + BuildArgumentHelp(tool_name, usage);
+        result.error =
+            "MCP tool returned an error for '" + tool_name + "':\n" +
+            (formatted_output.empty() ? SerializeJson(*response_result) : formatted_output) + "\n" +
+            BuildArgumentHelp(tool_name, usage);
         last_error_ = result.error;
         return result;
     }

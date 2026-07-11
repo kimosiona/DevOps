@@ -25,7 +25,7 @@ class ToolDispatcher {
     ToolResult ExecuteHistory() const;
     ToolResult ExecuteHistoryDetail(const std::string& task_id) const;
     ToolResult ExecuteHistoryClear() const;
-    
+
     ToolResult ExecuteContext() const;
     ToolResult ExecuteContextClear() const;
     ToolResult ExecuteReplay(const std::string& task_id) const;
@@ -33,7 +33,8 @@ class ToolDispatcher {
     ToolResult ExecuteMcpServers() const;
     ToolResult ExecuteMcpTools() const;
     ToolResult ExecutePwd() const;
-    ToolResult ExecuteMcpCall(const std::string& tool_name, const std::string& arguments) const;
+    ToolResult ExecuteMcpCall(const std::string& tool_name, const std::string& arguments,
+                              bool permission_approved = false) const;
 
     mcp::McpClient mcp_client_;
     skills::SkillRegistry skill_registry_;
