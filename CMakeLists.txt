@@ -17,6 +17,7 @@ add_library(devops_core
     src/permission/RiskLevel.cpp
     src/mcp/McpJson.cpp
     src/mcp/McpArguments.cpp
+    src/mcp/McpStdioTransport.cpp
     src/mcp/McpClient.cpp
     src/logging/Logger.cpp
     src/logging/ExecutionLog.cpp
