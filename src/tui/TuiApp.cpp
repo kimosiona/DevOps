@@ -131,7 +131,7 @@ void TuiApp::PrintWelcome() const {
     std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
     std::cout << "\n";
     std::cout << Color::Yellow
-              << "    read  write  edit  shell  list  skill  history  context  replay  mcp  help  exit\n"
+              << "    read  write  edit  shell  list  pwd  skill  history  context  replay  mcp  help  exit\n"
               << Color::Reset;
     
               try {
@@ -147,7 +147,7 @@ void TuiApp::PrintWelcome() const {
                   << done_count << " completed\n" << Color::Reset;
     } catch (...) {
 
-        // 如果读取失败，静默忽略
+        // 读取失败
     }
 
 
@@ -180,6 +180,8 @@ void TuiApp::PrintHelp() const {
               << "  View recorded task\n";
     std::cout << "  " << Color::Green << "rerun <task-id>" << Color::Reset
               << "   Execute task again\n";
+    std::cout << "  " << Color::Green << "pwd" << Color::Reset
+              << "               Show current working directory\n";
     std::cout << "  " << Color::Green << "mcp tools" << Color::Reset
               << "         List available MCP tools\n";
     std::cout << "  " << Color::Green << "mcp servers" << Color::Reset
