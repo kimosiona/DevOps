@@ -1,12 +1,6 @@
 #include "mcp/McpClient.h"
 
-#include <algorithm>
-#include <cctype>
-#include <chrono>
-#include <cstdlib>
-#include <filesystem>
 #include <fstream>
-#include <map>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -14,116 +8,28 @@
 
 #include "McpArguments.h"
 #include "McpJson.h"
+#include "McpProtocol.h"
 #include "McpStdioTransport.h"
 
 namespace {
 
-using namespace std::chrono_literals;
 using devops::mcp::internal::BuildArgumentHelp;
 using devops::mcp::internal::BuildToolUsageFromSchema;
 using devops::mcp::internal::CloseSessionHandles;
+using devops::mcp::internal::EnsureSessionReady;
+using devops::mcp::internal::FormatMcpProtocolError;
+using devops::mcp::internal::FormatToolContent;
 using devops::mcp::internal::GetBoolField;
 using devops::mcp::internal::GetObjectField;
 using devops::mcp::internal::GetStringField;
 using devops::mcp::internal::JsonIdToKey;
 using devops::mcp::internal::JsonValue;
-using devops::mcp::internal::LaunchStdioServer;
+using devops::mcp::internal::kJsonRpcVersion;
 using devops::mcp::internal::ParseJsonDocument;
 using devops::mcp::internal::ParseToolArgumentsForTool;
-using devops::mcp::internal::ReadLineFromServer;
+using devops::mcp::internal::ParseToolsFromResponse;
+using devops::mcp::internal::SendRequestAndWait;
 using devops::mcp::internal::SerializeJson;
-using devops::mcp::internal::WriteToServer;
-
-constexpr char kJsonRpcVersion[] = "2.0";
-constexpr char kMcpProtocolVersion[] = "2025-06-18";
-constexpr auto kIoPollInterval = std::chrono::milliseconds(20);
-constexpr auto kRequestTimeout = std::chrono::milliseconds(30000);
-
-std::string Trim(const std::string& value) {
-    const auto begin = value.find_first_not_of(" \t\n\r\f\v");
-    if (begin == std::string::npos) {
-        return "";
-    }
-
-    const auto end = value.find_last_not_of(" \t\n\r\f\v");
-    return value.substr(begin, end - begin + 1);
-}
-
-std::string FormatToolContent(const JsonValue& result) {
-    const JsonValue* content = GetObjectField(result, "content");
-    if (content == nullptr || !content->IsArray()) {
-        return SerializeJson(result);
-    }
-
-    std::ostringstream output;
-    bool first = true;
-    for (const auto& item : content->array_value) {
-        if (!first) {
-            output << "\n";
-        }
-        first = false;
-
-        const std::string item_type = GetStringField(item, "type");
-        if (item_type == "text") {
-            output << GetStringField(item, "text");
-            continue;
-        }
-
-        const JsonValue* structured = GetObjectField(item, "structuredContent");
-        if (structured != nullptr) {
-            output << SerializeJson(*structured);
-            continue;
-        }
-
-        output << SerializeJson(item);
-    }
-
-    return output.str();
-}
-
-std::string JsonValueToString(const JsonValue& value) {
-    if (value.IsString()) {
-        return value.string_value;
-    }
-    if (value.IsNumber()) {
-        std::ostringstream output;
-        output << value.number_value;
-        return output.str();
-    }
-    if (value.IsBool()) {
-        return value.bool_value ? "true" : "false";
-    }
-    if (value.IsNull()) {
-        return "null";
-    }
-    return SerializeJson(value);
-}
-
-std::string FormatMcpProtocolError(const JsonValue& error_object) {
-    if (!error_object.IsObject()) {
-        return SerializeJson(error_object);
-    }
-
-    std::ostringstream output;
-    const JsonValue* message = GetObjectField(error_object, "message");
-    if (message != nullptr && message->IsString()) {
-        output << message->string_value;
-    } else {
-        output << SerializeJson(error_object);
-    }
-
-    const JsonValue* code = GetObjectField(error_object, "code");
-    if (code != nullptr) {
-        output << " (code=" << JsonValueToString(*code) << ")";
-    }
-
-    const JsonValue* data = GetObjectField(error_object, "data");
-    if (data != nullptr && !data->IsNull()) {
-        output << "\nData: " << SerializeJson(*data);
-    }
-
-    return output.str();
-}
 
 const devops::mcp::McpTool* FindToolByName(const std::vector<devops::mcp::McpTool>& tools,
                                            const std::string& name) {
@@ -135,21 +41,9 @@ const devops::mcp::McpTool* FindToolByName(const std::vector<devops::mcp::McpToo
     return nullptr;
 }
 
-std::string BuildFileUri(const std::filesystem::path& path) {
-    std::string normalized = std::filesystem::absolute(path).generic_string();
-#ifdef _WIN32
-    if (normalized.size() >= 2 && normalized[1] == ':') {
-        normalized = "/" + normalized;
-    }
-#endif
-    return "file://" + normalized;
-}
-
 }  // namespace
 
 namespace devops::mcp {
-
-amespace
 
 McpClient::McpClient() {
     LoadConfig();

@@ -18,6 +18,7 @@ add_library(devops_core
     src/mcp/McpJson.cpp
     src/mcp/McpArguments.cpp
     src/mcp/McpStdioTransport.cpp
+    src/mcp/McpProtocol.cpp
     src/mcp/McpClient.cpp
     src/logging/Logger.cpp
     src/logging/ExecutionLog.cpp
