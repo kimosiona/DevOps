@@ -6,6 +6,9 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+find_package(CURL REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
+
 if(MSVC)
     add_compile_options(/utf-8)
 endif()
@@ -32,9 +35,18 @@ add_library(devops_core
     src/skills/BuiltinSkills.cpp
     src/skills/SkillRegistry.cpp
     src/tools/WebSearchTool.cpp
+    src/tools/HttpClient.cpp
+    src/tools/MockWebSearchProvider.cpp
+    src/tools/BraveWebSearchProvider.cpp
 )
 
 target_include_directories(devops_core PUBLIC include)
+
+target_link_libraries(devops_core
+    PRIVATE
+        CURL::libcurl
+        nlohmann_json::nlohmann_json
+)
 
 add_executable(devops_app
     src/main.cpp

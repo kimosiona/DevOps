@@ -1,10 +1,12 @@
 #include "tools/HttpClient.h"
 
-#include <cstddef>
-#include <mutex>
+#include <curl/curl.h>
 
-#include "curl/curl.h"
-#include "string"
+#include <cstddef>
+#include <limits>
+#include <mutex>
+#include <string>
+#include <utility>
 
 namespace devops::tools {
 namespace {
@@ -25,7 +27,7 @@ CURLcode EnsureCurlInitialized() {
 std::size_t WriteCallback(char* data, std::size_t size, std::size_t count, void* user_data) {
     auto* context = static_cast<WriteContext*>(user_data);
 
-    if (size != 0 && count > static_cast<std::size_t>(-1)) {
+    if (size != 0 && count > std::numeric_limits<std::size_t>::max() / size) {
         context->exceeded_limit = true;
         return 0;
     }
