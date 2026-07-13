@@ -32,6 +32,7 @@ add_library(devops_core
     src/skills/BuiltinSkills.cpp
     src/skills/SkillRegistry.cpp
     src/tools/WebSearchTool.cpp
+    src/tui/TuiRenderer.cpp
 )
 
 target_include_directories(devops_core PUBLIC include)
