@@ -1,8 +1,11 @@
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "agent/Agent.h"
 #include "agent/Task.h"
@@ -14,6 +17,9 @@
 #include "skills/WebSearchSkillExecutor.h"
 #include "storage/HistoryStorage.h"
 #include "storage/ReplayService.h"
+#include "tools/BraveWebSearchProvider.h"
+#include "tools/HttpClient.h"
+#include "tools/MockWebSearchProvider.h"
 #include "tools/ToolDispatcher.h"
 #include "tools/WebSearchTool.h"
 
@@ -46,12 +52,36 @@ std::string EscapeJson(const std::string& value) {
     return escaped;
 }
 
+class FakeHttpClient final : public devops::tools::HttpClient {
+   public:
+    devops::tools::HttpResponse response;
+    mutable std::string last_url;
+    mutable std::vector<std::string> last_headers;
+
+    devops::tools::HttpResponse Get(const std::string& url,
+                                    const std::vector<std::string>& headers) const override {
+        last_url = url;
+        last_headers = headers;
+        return response;
+    }
+};
+
+void UseMockWebSearchForTests() {
+#ifdef _WIN32
+    _putenv_s("WEB_SEARCH_PROVIDER", "mock");
+#else
+    setenv("WEB_SEARCH_PROVIDER", "mock", 1);
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
     namespace fs = std::filesystem;
     using devops::agent::Task;
     using devops::agent::TaskStatus;
+
+    UseMockWebSearchForTests();
 
     std::error_code error_code;
     fs::remove_all("data", error_code);
@@ -348,7 +378,9 @@ int main(int argc, char* argv[]) {
     Check(show_context_task.result.find("=== Context (2 messages) ===") != std::string::npos,
           "context after clear should not restore messages from before clear");
 
-    devops::tools::WebSearchTool web_search_tool;
+    auto mock_search_provider = std::make_shared<devops::tools::MockWebSearchProvider>();
+
+    devops::tools::WebSearchTool web_search_tool(mock_search_provider);
 
     const auto empty_web_search = web_search_tool.Search("");
     Check(!empty_web_search.success, "web search should reject an empty query");
@@ -367,6 +399,43 @@ int main(int argc, char* argv[]) {
     const auto no_match_search = web_search_tool.Search("rust cargo ownership");
     Check(no_match_search.success, "a web search with no matches should still succeed");
     Check(no_match_search.results.empty(), "a web search with no matches should be empty");
+
+    auto fake_http_client = std::make_shared<FakeHttpClient>();
+    fake_http_client->response.transport_success = true;
+    fake_http_client->response.status_code = 200;
+    fake_http_client->response.body = R"json({
+        "web": {
+            "results": [
+                {
+                    "title": "CMake Documentation",
+                    "url": "https://cmake.org/cmake/help/latest/",
+                    "description": "Official CMake documentation."
+                }
+            ]
+        }
+    })json";
+
+    auto brave_search_provider =
+        std::make_shared<devops::tools::BraveWebSearchProvider>("test-token", fake_http_client);
+    devops::tools::WebSearchTool brave_search_tool(brave_search_provider);
+
+    const auto brave_search = brave_search_tool.Search("CMake build", 3);
+    Check(brave_search.success, "Brave web search response should be parsed");
+    Check(brave_search.provider == "brave", "Brave web search should identify its provider");
+    Check(brave_search.results.size() == 1, "Brave web search should return parsed results");
+    Check(brave_search.results[0].title == "CMake Documentation",
+          "Brave web search should parse result titles");
+    Check(fake_http_client->last_url.find("q=CMake%20build") != std::string::npos,
+          "Brave web search should URL-encode the query");
+
+    bool brave_token_header_found = false;
+    for (const auto& header : fake_http_client->last_headers) {
+        if (header == "X-Subscription-Token: test-token") {
+            brave_token_header_found = true;
+            break;
+        }
+    }
+    Check(brave_token_header_found, "Brave web search should send the subscription token");
 
     const auto missing_web_query = dispatcher.Execute("web search");
     Check(!missing_web_query.success, "web search command should reject a missing query");
