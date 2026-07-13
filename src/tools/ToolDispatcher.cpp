@@ -12,6 +12,7 @@
 #include "tools/FileWriteTool.h"
 #include "tools/ShellTool.h"
 #include "tools/ToolResult.h"
+#include "tui/DiffRenderer.h"
 namespace {
 
 std::string Trim(const std::string& text) {
@@ -100,6 +101,18 @@ bool TryParseShellCommand(const std::string& input, std::string& command) {
     }
 
     return false;
+}
+
+bool TryParseDiffCommand(const std::string& input, std::string& path) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "diff ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    path = Trim(trimmed.substr(prefix.size()));
+    return !path.empty();
 }
 
 bool TryParseReplayCommand(const std::string& input, std::string& task_id) {
@@ -214,6 +227,10 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecuteHistory();
     }
 
+    if (input == "diff") {
+        return ExecuteDiff();
+    }
+
     std::string task_id;
     if (input == "history clear") {
         return ExecuteHistoryClear();
@@ -265,6 +282,11 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
     }
     if (TryParseHistoryDetailCommand(input, task_id)) {
         return ExecuteHistoryDetail(task_id);
+    }
+
+    std::string diff_path;
+    if (TryParseDiffCommand(input, diff_path)) {
+        return ExecuteDiff(diff_path);
     }
 
     if (TryParseReplayCommand(input, task_id)) {
@@ -336,6 +358,10 @@ ToolResult ToolDispatcher::ExecuteWrite(const std::string& path, const std::stri
     result.success = write_result.success;
     if (write_result.success) {
         result.output = "FileWriteTool wrote: " + path;
+        if (!write_result.diff.empty()) {
+            diffs_[path] = write_result.diff;
+            last_diff_file_ = path;
+        }
     } else {
         result.error = "FileWriteTool failed: " + write_result.error;
     }
@@ -360,6 +386,10 @@ ToolResult ToolDispatcher::ExecuteEdit(const std::string& path, const std::strin
     result.success = edit_result.success;
     if (edit_result.success) {
         result.output = "FileEditTool updated: " + path;
+        if (!edit_result.diff.empty()) {
+            diffs_[path] = edit_result.diff;
+            last_diff_file_ = path;
+        }
     } else {
         result.error = "FileEditTool failed: " + edit_result.error;
     }
@@ -515,6 +545,40 @@ ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id,
         result.error =
             "Re-run " + task.id + " failed for input: " + task.input + "\n" + rerun_result.error;
     }
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteDiff(const std::string& path) const {
+    ToolResult result;
+
+    // diff <path> — 展示指定文件的 diff
+    if (!path.empty()) {
+        auto it = diffs_.find(path);
+        if (it == diffs_.end()) {
+            result.error = "No diff available for: " + path;
+            return result;
+        }
+        devops::tui::DiffRenderer diff_renderer;
+        result.success = true;
+        result.output = diff_renderer.Render(it->second, 80);
+        return result;
+    }
+
+    // diff — 展示最近一次编辑的 diff
+    if (last_diff_file_.empty() || diffs_.empty()) {
+        result.error = "No diff available. Edit a file first.";
+        return result;
+    }
+
+    auto it = diffs_.find(last_diff_file_);
+    if (it == diffs_.end()) {
+        result.error = "No diff available.";
+        return result;
+    }
+
+    devops::tui::DiffRenderer diff_renderer;
+    result.success = true;
+    result.output = diff_renderer.Render(it->second, 80);
     return result;
 }
 
