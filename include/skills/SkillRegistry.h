@@ -13,7 +13,9 @@ struct Skill {
     std::string name;
     std::string description;
     std::string command;
+    std::string usage;
     bool enabled = true;
+    bool arguments_required = false;
 };
 
 struct SkillInvocation {
@@ -40,6 +42,9 @@ class SkillRegistry {
     std::vector<Skill> skills_;
     std::unordered_map<std::string, std::unique_ptr<SkillExecutor>> executors_;
     std::string last_error_;
+
+    bool ValidateArguments(const Skill& skill, const std::string& arguments,
+                           std::string& error) const;
 };
 
 }  // namespace devops::skills

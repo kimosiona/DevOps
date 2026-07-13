@@ -1,0 +1,593 @@
+#include "mcp/McpClient.h"
+
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "McpArguments.h"
+#include "McpJson.h"
+#include "McpProtocol.h"
+#include "McpStdioTransport.h"
+
+namespace {
+
+using devops::mcp::internal::BuildArgumentHelp;
+using devops::mcp::internal::BuildToolUsageFromSchema;
+using devops::mcp::internal::CloseSessionHandles;
+using devops::mcp::internal::EnsureSessionReady;
+using devops::mcp::internal::FormatMcpProtocolError;
+using devops::mcp::internal::FormatToolContent;
+using devops::mcp::internal::GetBoolField;
+using devops::mcp::internal::GetObjectField;
+using devops::mcp::internal::GetStringField;
+using devops::mcp::internal::JsonIdToKey;
+using devops::mcp::internal::JsonValue;
+using devops::mcp::internal::kJsonRpcVersion;
+using devops::mcp::internal::ParseJsonDocument;
+using devops::mcp::internal::ParseToolArgumentsForTool;
+using devops::mcp::internal::ParseToolsFromResponse;
+using devops::mcp::internal::SendRequestAndWait;
+using devops::mcp::internal::SerializeJson;
+
+const devops::mcp::McpTool* FindToolByName(const std::vector<devops::mcp::McpTool>& tools,
+                                           const std::string& name) {
+    for (const auto& tool : tools) {
+        if (tool.name == name) {
+            return &tool;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+namespace devops::mcp {
+
+McpClient::McpClient() {
+    LoadConfig();
+}
+
+McpClient::McpClient(const std::string& config_path) {
+    if (!LoadFromFile(config_path)) {
+        LoadDefaultDemoServer();
+        if (last_error_.empty()) {
+            last_error_ = "Unable to load MCP config: " + config_path;
+        }
+    }
+}
+
+McpClient::~McpClient() {
+    CloseSessions();
+}
+
+std::vector<McpTool> McpClient::ListTools() const {
+    std::vector<McpTool> tools;
+    last_error_.clear();
+
+    for (const auto& server : servers_) {
+        if (!server.enabled || !SupportsToolDiscovery(server)) {
+            continue;
+        }
+
+        if (IsDemoServer(server)) {
+            auto server_tools = BuildDemoTools(server);
+            tools.insert(tools.end(), server_tools.begin(), server_tools.end());
+            continue;
+        }
+
+        std::string error;
+        auto server_tools = LoadToolsForServer(server, error);
+        if (!error.empty()) {
+            last_error_ = error;
+            continue;
+        }
+
+        for (auto& tool : server_tools) {
+            tool.server_name = server.name;
+        }
+        tools.insert(tools.end(), server_tools.begin(), server_tools.end());
+    }
+
+    return tools;
+}
+
+std::vector<McpServerState> McpClient::ListServerStates() const {
+    std::vector<McpServerState> states;
+
+    for (const auto& server : servers_) {
+        states.push_back({server.name, server.transport, BuildServerLocation(server),
+                          BuildServerStatus(server), BuildServerMessage(server), server.enabled});
+    }
+
+    return states;
+}
+
+McpCallResult McpClient::CallTool(const std::string& name, const std::string& arguments) const {
+    last_error_.clear();
+    const auto resolution = ResolveTool(name);
+    if (!resolution.success) {
+        McpCallResult result;
+        result.error = resolution.error;
+        last_error_ = result.error;
+        return result;
+    }
+
+    if (IsDemoServer(*resolution.server)) {
+        return CallDemoTool(*resolution.server, resolution.tool_name, arguments);
+    }
+
+    if (resolution.server->transport == "stdio") {
+        return CallStdioTool(*resolution.server, resolution.tool_name, arguments);
+    }
+
+    McpCallResult result;
+    result.error = "MCP transport is not implemented yet: " + resolution.server->transport;
+    last_error_ = result.error;
+    return result;
+}
+
+const std::vector<McpServerConfig>& McpClient::ListServers() const {
+    return servers_;
+}
+
+const std::string& McpClient::LastError() const {
+    return last_error_;
+}
+
+bool McpClient::LoadConfig() {
+    const std::vector<std::string> paths = {
+        "config/mcp_servers.json",
+        "../config/mcp_servers.json",
+        "../../config/mcp_servers.json",
+    };
+
+    for (const auto& path : paths) {
+        if (LoadFromFile(path)) {
+            return true;
+        }
+    }
+
+    LoadDefaultDemoServer();
+    last_error_ = "Unable to load config/mcp_servers.json, fallback to built-in demo MCP server.";
+    return false;
+}
+
+bool McpClient::LoadFromFile(const std::string& path) {
+    std::ifstream file(path);
+    if (!file) {
+        return false;
+    }
+
+    std::ostringstream content;
+    content << file.rdbuf();
+
+    JsonValue document;
+    std::string error;
+    if (!ParseJsonDocument(content.str(), document, error)) {
+        last_error_ = "Failed to parse " + path + ": " + error;
+        return false;
+    }
+
+    const JsonValue* servers = GetObjectField(document, "servers");
+    if (servers == nullptr || !servers->IsArray()) {
+        last_error_ = "Config " + path + " does not contain a valid servers array.";
+        return false;
+    }
+
+    std::vector<McpServerConfig> loaded_servers;
+    for (const auto& entry : servers->array_value) {
+        if (!entry.IsObject()) {
+            continue;
+        }
+
+        McpServerConfig server;
+        server.name = GetStringField(entry, "name");
+        server.description = GetStringField(entry, "description");
+        server.transport = GetStringField(entry, "transport", "mock");
+        server.endpoint = GetStringField(entry, "endpoint");
+        server.command = GetStringField(entry, "command");
+        server.enabled = GetBoolField(entry, "enabled", true);
+
+        if (!server.name.empty()) {
+            loaded_servers.push_back(std::move(server));
+        }
+    }
+
+    if (loaded_servers.empty()) {
+        last_error_ = "Config " + path + " does not define any usable MCP server.";
+        return false;
+    }
+
+    servers_ = std::move(loaded_servers);
+    last_error_.clear();
+    return true;
+}
+
+void McpClient::LoadDefaultDemoServer() {
+    servers_.clear();
+    servers_.push_back(
+        {"demo", "Built-in local MCP demo server.", "mock", "local://demo", "", true});
+}
+
+void McpClient::CloseSessions() const {
+    for (auto& [name, session] : sessions_) {
+        if (session != nullptr) {
+            CloseSessionHandles(*session);
+        }
+    }
+    sessions_.clear();
+}
+
+bool McpClient::IsDemoServer(const McpServerConfig& server) {
+    return server.transport == "mock" || server.transport == "demo" ||
+           server.endpoint == "local://demo";
+}
+
+bool McpClient::SupportsToolDiscovery(const McpServerConfig& server) {
+    return IsDemoServer(server) || server.transport == "stdio";
+}
+
+std::string McpClient::BuildServerLocation(const McpServerConfig& server) {
+    if (!server.command.empty()) {
+        return server.command;
+    }
+
+    if (!server.endpoint.empty()) {
+        return server.endpoint;
+    }
+
+    return "(not set)";
+}
+
+std::string McpClient::BuildServerStatus(const McpServerConfig& server) const {
+    if (!server.enabled) {
+        return "disabled";
+    }
+
+    const auto session_it = sessions_.find(server.name);
+    if (session_it != sessions_.end() && session_it->second != nullptr) {
+        const SessionState& session = *session_it->second;
+        if (session.initialized) {
+            return "ready";
+        }
+        if (!session.runtime_error.empty()) {
+            return "error";
+        }
+    }
+
+    if (IsDemoServer(server)) {
+        return "ready";
+    }
+
+    if (server.transport == "stdio") {
+        return server.command.empty() ? "invalid" : "configured";
+    }
+
+    if (server.transport == "http" || server.transport == "https") {
+        return server.endpoint.empty() ? "invalid" : "configured";
+    }
+
+    return "unknown";
+}
+
+std::string McpClient::BuildServerMessage(const McpServerConfig& server) const {
+    if (!server.enabled) {
+        return "Server is disabled in config.";
+    }
+
+    const auto session_it = sessions_.find(server.name);
+    if (session_it != sessions_.end() && session_it->second != nullptr &&
+        !session_it->second->runtime_error.empty()) {
+        return session_it->second->runtime_error;
+    }
+
+    if (IsDemoServer(server)) {
+        return "Built-in demo server is ready for local MCP command flow.";
+    }
+
+    if (server.transport == "stdio") {
+        if (server.command.empty()) {
+            return "Missing stdio command in config.";
+        }
+        return "Configured stdio server. Real MCP stdio transport is enabled on first use.";
+    }
+
+    if (server.transport == "http" || server.transport == "https") {
+        if (server.endpoint.empty()) {
+            return "Missing endpoint in config.";
+        }
+        return "Configured remote endpoint. HTTP MCP transport is not implemented yet.";
+    }
+
+    return "Unsupported transport: " + server.transport;
+}
+
+std::vector<McpTool> McpClient::BuildDemoTools(const McpServerConfig& server) const {
+    return {
+        {server.name + ".echo", "Return the provided text for MCP connectivity checks.",
+         "mcp call " + server.name + ".echo <text>", server.name, R"({"type":"string"})"},
+        {server.name + ".project_info",
+         "Show basic information about this AI Coding Agent project.",
+         "mcp call " + server.name + ".project_info", server.name, R"({"type":"object"})"},
+    };
+}
+
+std::vector<McpTool> McpClient::LoadToolsForServer(const McpServerConfig& server,
+                                                   std::string& error) const {
+    error.clear();
+
+    if (IsDemoServer(server)) {
+        return BuildDemoTools(server);
+    }
+
+    if (server.transport != "stdio") {
+        error = "MCP transport is not implemented yet: " + server.transport;
+        return {};
+    }
+
+    auto& session = sessions_[server.name];
+    if (session == nullptr) {
+        session = std::make_unique<SessionState>();
+    }
+
+    if (!EnsureSessionReady(server, *session, error)) {
+        last_error_ = error;
+        return {};
+    }
+
+    if (session->tools_loaded) {
+        return session->cached_tools;
+    }
+
+    JsonValue request = JsonValue::MakeObject();
+    request.object_value["jsonrpc"] = JsonValue::MakeString(kJsonRpcVersion);
+    request.object_value["id"] = JsonValue::MakeNumber(session->next_request_id++);
+    request.object_value["method"] = JsonValue::MakeString("tools/list");
+    request.object_value["params"] = JsonValue::MakeObject();
+
+    JsonValue response;
+    if (!SendRequestAndWait(*session, std::move(request), response, error)) {
+        session->runtime_error = error;
+        last_error_ = error;
+        return {};
+    }
+
+    const JsonValue* response_error = GetObjectField(response, "error");
+    if (response_error != nullptr) {
+        error = "MCP tools/list failed: " + SerializeJson(*response_error);
+        session->runtime_error = error;
+        last_error_ = error;
+        return {};
+    }
+
+    auto tools = ParseToolsFromResponse(response, error);
+    if (!error.empty()) {
+        session->runtime_error = error;
+        last_error_ = error;
+        return {};
+    }
+
+    for (auto& tool : tools) {
+        tool.server_name = server.name;
+        if (tool.usage.empty()) {
+            tool.usage = "mcp call " + tool.name;
+        }
+    }
+
+    session->cached_tools = tools;
+    session->tools_loaded = true;
+    session->runtime_error.clear();
+    return session->cached_tools;
+}
+
+const McpServerConfig* McpClient::FindServer(const std::string& server_name) const {
+    for (const auto& server : servers_) {
+        if (server.name == server_name) {
+            return &server;
+        }
+    }
+    return nullptr;
+}
+
+std::vector<const McpServerConfig*> McpClient::FindCandidateServersForTool(
+    const std::string& tool_name) const {
+    std::vector<const McpServerConfig*> matches;
+
+    for (const auto& server : servers_) {
+        if (!server.enabled || !SupportsToolDiscovery(server)) {
+            continue;
+        }
+
+        std::string error;
+        const auto tools = LoadToolsForServer(server, error);
+        if (!error.empty()) {
+            continue;
+        }
+
+        for (const auto& tool : tools) {
+            if (tool.name == tool_name) {
+                matches.push_back(&server);
+                break;
+            }
+        }
+    }
+
+    return matches;
+}
+
+McpClient::ToolResolution McpClient::ResolveTool(const std::string& requested_name) const {
+    const auto separator = requested_name.find('.');
+    if (separator != std::string::npos) {
+        const std::string server_name = requested_name.substr(0, separator);
+        const std::string tool_name = requested_name.substr(separator + 1);
+
+        const McpServerConfig* server = FindServer(server_name);
+        if (server == nullptr) {
+            return {false, nullptr, "", "Unknown MCP server: " + server_name};
+        }
+        if (!server->enabled) {
+            return {false, nullptr, "", "MCP server is disabled: " + server_name};
+        }
+
+        if (IsDemoServer(*server)) {
+            if (tool_name != "echo" && tool_name != "project_info") {
+                return {false, nullptr, "", "Unknown MCP tool: " + requested_name};
+            }
+            return {true, server, tool_name, ""};
+        }
+
+        std::string error;
+        const auto tools = LoadToolsForServer(*server, error);
+        if (!error.empty()) {
+            return {false, nullptr, "", error};
+        }
+
+        for (const auto& tool : tools) {
+            if (tool.name == tool_name) {
+                return {true, server, tool_name, ""};
+            }
+        }
+
+        return {false, nullptr, "", "Unknown MCP tool on server " + server_name + ": " + tool_name};
+    }
+
+    const auto matches = FindCandidateServersForTool(requested_name);
+    if (matches.empty()) {
+        return {false, nullptr, "", "Unknown MCP tool: " + requested_name};
+    }
+
+    if (matches.size() > 1) {
+        std::ostringstream output;
+        output << "Ambiguous MCP tool: " << requested_name << ". Try one of: ";
+        for (std::size_t i = 0; i < matches.size(); ++i) {
+            if (i > 0) {
+                output << ", ";
+            }
+            output << matches[i]->name << "." << requested_name;
+        }
+        return {false, nullptr, "", output.str()};
+    }
+
+    return {true, matches.front(), requested_name, ""};
+}
+
+McpCallResult McpClient::CallDemoTool(const McpServerConfig& server, const std::string& tool_name,
+                                      const std::string& arguments) const {
+    McpCallResult result;
+
+    if (tool_name == "echo") {
+        result.success = true;
+        result.output = "[" + server.name + "] MCP echo: " + arguments;
+        return result;
+    }
+
+    if (tool_name == "project_info") {
+        result.success = true;
+        result.output = "MCP server: " + server.name +
+                        "\n"
+                        "Transport: " +
+                        server.transport +
+                        "\n"
+                        "Location: " +
+                        BuildServerLocation(server) +
+                        "\n"
+                        "Project: AI Coding Agent\n"
+                        "Language: C++17\n"
+                        "Interface: terminal TUI\n"
+                        "Build system: CMake\n"
+                        "MCP tools: echo, project_info";
+        return result;
+    }
+
+    result.error = "Unknown MCP tool: " + server.name + "." + tool_name;
+    return result;
+}
+
+McpCallResult McpClient::CallStdioTool(const McpServerConfig& server, const std::string& tool_name,
+                                       const std::string& arguments) const {
+    McpCallResult result;
+    auto& session = sessions_[server.name];
+    if (session == nullptr) {
+        session = std::make_unique<SessionState>();
+    }
+
+    std::string error;
+    if (!EnsureSessionReady(server, *session, error)) {
+        result.error = error;
+        last_error_ = result.error;
+        return result;
+    }
+
+    std::string usage;
+    std::string metadata_error;
+    const auto tools = LoadToolsForServer(server, metadata_error);
+    const McpTool* tool = FindToolByName(tools, tool_name);
+    if (tool != nullptr) {
+        usage = tool->usage;
+    }
+
+    JsonValue parsed_arguments;
+    if (!ParseToolArgumentsForTool(arguments, tool, parsed_arguments, error)) {
+        result.error = "Invalid MCP arguments for '" + tool_name + "': " + error + "\n" +
+                       BuildArgumentHelp(tool_name, usage);
+        last_error_ = result.error;
+        return result;
+    }
+
+    JsonValue request = JsonValue::MakeObject();
+    request.object_value["jsonrpc"] = JsonValue::MakeString(kJsonRpcVersion);
+    request.object_value["id"] = JsonValue::MakeNumber(session->next_request_id++);
+    request.object_value["method"] = JsonValue::MakeString("tools/call");
+
+    JsonValue params = JsonValue::MakeObject();
+    params.object_value["name"] = JsonValue::MakeString(tool_name);
+    params.object_value["arguments"] = std::move(parsed_arguments);
+    request.object_value["params"] = std::move(params);
+
+    JsonValue response;
+    if (!SendRequestAndWait(*session, std::move(request), response, error)) {
+        session->runtime_error = error;
+        result.error = error;
+        last_error_ = result.error;
+        return result;
+    }
+
+    const JsonValue* response_error = GetObjectField(response, "error");
+    if (response_error != nullptr) {
+        result.error = "MCP tool call failed for '" + tool_name +
+                       "': " + FormatMcpProtocolError(*response_error) + "\n" +
+                       BuildArgumentHelp(tool_name, usage);
+        session->runtime_error = result.error;
+        last_error_ = result.error;
+        return result;
+    }
+
+    const JsonValue* response_result = GetObjectField(response, "result");
+    if (response_result == nullptr || !response_result->IsObject()) {
+        result.error =
+            "MCP tool call failed for '" + tool_name + "': response is missing result object.";
+        session->runtime_error = result.error;
+        last_error_ = result.error;
+        return result;
+    }
+
+    const bool is_error = GetBoolField(*response_result, "isError", false);
+    const std::string formatted_output = FormatToolContent(*response_result);
+    if (is_error) {
+        result.error =
+            "MCP tool returned an error for '" + tool_name + "':\n" +
+            (formatted_output.empty() ? SerializeJson(*response_result) : formatted_output) + "\n" +
+            BuildArgumentHelp(tool_name, usage);
+        last_error_ = result.error;
+        return result;
+    }
+
+    result.success = true;
+    result.output = formatted_output.empty() ? SerializeJson(*response_result) : formatted_output;
+    session->runtime_error.clear();
+    return result;
+}
+
+}  // namespace devops::mcp

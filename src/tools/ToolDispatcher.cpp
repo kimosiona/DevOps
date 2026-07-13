@@ -1,8 +1,12 @@
 #include "tools/ToolDispatcher.h"
 
+#include <cctype>
 #include <chrono>
+#include <filesystem>
 #include <sstream>
 #include <string>
+#include <system_error>
+#include <unordered_set>
 
 #include "context/ContextManager.h"
 #include "storage/HistoryStorage.h"
@@ -12,6 +16,7 @@
 #include "tools/FileWriteTool.h"
 #include "tools/ShellTool.h"
 #include "tools/ToolResult.h"
+#include "tools/WebSearchTool.h"
 #include "tui/DiffRenderer.h"
 namespace {
 
@@ -115,6 +120,25 @@ bool TryParseDiffCommand(const std::string& input, std::string& path) {
     return !path.empty();
 }
 
+bool TryParseChangeDirectoryCommand(const std::string& command, std::string& directory) {
+    const std::string trimmed = Trim(command);
+
+    if (trimmed == "cd") {
+        directory.clear();
+        return true;
+    }
+
+    const std::string prefix = "cd ";
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    directory = Trim(trimmed.substr(prefix.size()));
+
+    // "shell cd src && ls"仍按一次普通 shell 命令执行
+    // 单独的cd改变会话目录
+    return directory.find_first_of("&|;\n\r") == std::string::npos;
+}
 bool TryParseReplayCommand(const std::string& input, std::string& task_id) {
     const std::string trimmed = Trim(input);
     const std::string prefix = "replay ";
@@ -166,6 +190,94 @@ bool TryParseSkillCommand(const std::string& input, std::string& name, std::stri
     arguments = Trim(arguments);
 
     return !name.empty();
+}
+
+bool TryParseMcpCallCommand(const std::string& input, std::string& tool_name,
+                            std::string& arguments) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "mcp call ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    std::istringstream stream(trimmed.substr(prefix.size()));
+    stream >> tool_name;
+
+    std::getline(stream, arguments);
+    arguments = Trim(arguments);
+
+    return !tool_name.empty();
+}
+
+bool TryParseWebSearchCommand(const std::string& input, std::string& query) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = devops::tools::kWebSearchCommandPrefix;
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    query = Trim(trimmed.substr(prefix.size()));
+    return !query.empty();
+}
+
+std::string McpBaseToolName(const std::string& tool_name) {
+    const auto separator = tool_name.rfind('.');
+    std::string base_name =
+        separator == std::string::npos ? tool_name : tool_name.substr(separator + 1);
+    for (char& character : base_name) {
+        character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+    }
+    return base_name;
+}
+
+bool IsReadOnlyMcpTool(const std::string& tool_name) {
+    if (tool_name.rfind("filesystem.", 0) != 0) {
+        return false;
+    }
+    static const std::unordered_set<std::string> read_only_tools = {
+        "read_file",       "read_text_file",
+        "read_media_file", "read_multiple_files",
+        "list_directory",  "list_directory_with_sizes",
+        "directory_tree",  "search_files",
+        "get_file_info",   "list_allowed_directories"};
+    return read_only_tools.find(McpBaseToolName(tool_name)) != read_only_tools.end();
+}
+
+bool IsDemoMcpTool(const std::string& tool_name) {
+    return tool_name == "demo.echo" || tool_name == "demo.project_info";
+}
+
+std::string QualifiedMcpToolName(const devops::mcp::McpTool& tool) {
+    if (tool.name.find('.') != std::string::npos || tool.server_name.empty()) {
+        return tool.name;
+    }
+    return tool.server_name + "." + tool.name;
+}
+
+std::string QualifiedMcpUsage(const devops::mcp::McpTool& tool) {
+    const std::string qualified_name = QualifiedMcpToolName(tool);
+    const std::string prefix = "mcp call " + tool.name;
+    if (tool.usage.rfind(prefix, 0) == 0) {
+        return "mcp call " + qualified_name + tool.usage.substr(prefix.size());
+    }
+    return tool.usage;
+}
+
+devops::permission::PermissionRequest EvaluateMcpRisk(
+    const devops::permission::PermissionManager& permission_manager, const std::string& tool_name,
+    const std::string& arguments) {
+    if (IsReadOnlyMcpTool(tool_name)) {
+        return permission_manager.EvaluateRisk("file_read", arguments);
+    }
+
+    auto request = permission_manager.EvaluateRisk(
+        "mcp_call", "tool=" + tool_name + (arguments.empty() ? "" : ", arguments=" + arguments));
+    request.action = "mcp_call";
+    request.reason =
+        "MCP tools can perform external or mutating operations; explicit approval is required.";
+    return request;
 }
 
 devops::tools::ToolResult NeedPermissionResult(
@@ -220,7 +332,16 @@ std::string BuildTaskDetail(const devops::agent::Task& task, const std::string& 
 
 namespace devops::tools {
 
-ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_approved) const {
+ToolDispatcher::ToolDispatcher() {
+    std::error_code error;
+    shell_working_directory_ = std::filesystem::current_path(error);
+
+    if (error) {
+        shell_working_directory_ = ".";
+    }
+}
+
+ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_approved) {
     std::string path;
 
     if (input == "history") {
@@ -229,6 +350,24 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
 
     if (input == "diff") {
         return ExecuteDiff();
+    }
+
+    if (input == "pwd") {
+        return ExecutePwd();
+    }
+
+    if (input == "list" || input == "ls") {
+    return ExecuteList(".");
+    }
+
+    if (input.rfind("list ", 0) == 0) {
+    std::string path = Trim(input.substr(5));
+    return ExecuteList(path);
+    }
+
+    if (input.rfind("ls ", 0) == 0) {
+    std::string path = Trim(input.substr(3));
+    return ExecuteList(path);
     }
 
     std::string task_id;
@@ -243,6 +382,7 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
     if (input == "context clear") {
         return ExecuteContextClear();
     }
+
     if (input == "skills") {
         ToolResult result;
         std::ostringstream output;
@@ -250,12 +390,42 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         for (const auto& skill : skill_registry_.List()) {
             if (skill.enabled) {
                 output << skill.name << " - " << skill.description << "\n";
+
+                if (!skill.usage.empty()) {
+                    output << "  Usage: " << skill.usage << "\n";
+                }
             }
         }
 
         result.success = true;
         result.output = output.str();
         return result;
+    }
+
+    std::string web_query;
+
+    if (Trim(input) == kWebSearchCommand) {
+        ToolResult result;
+        result.error = kWebSearchUsage;
+        return result;
+    }
+
+    if (TryParseWebSearchCommand(input, web_query)) {
+        return ExecuteWebSearch(web_query);
+    }
+
+    if (input == "mcp tools" || input == "mcp_tools") {
+        return ExecuteMcpTools();
+    }
+
+    if (input == "mcp servers" || input == "mcp_servers") {
+        return ExecuteMcpServers();
+    }
+
+    std::string mcp_tool_name;
+    std::string mcp_arguments;
+    if (TryParseMcpCallCommand(input, mcp_tool_name, mcp_arguments)) {
+        return ExecuteMcpCall(mcp_tool_name, mcp_arguments, permission_approved);
     }
 
     std::string skill_name;
@@ -280,6 +450,7 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
 
         return result;
     }
+
     if (TryParseHistoryDetailCommand(input, task_id)) {
         return ExecuteHistoryDetail(task_id);
     }
@@ -398,16 +569,47 @@ ToolResult ToolDispatcher::ExecuteEdit(const std::string& path, const std::strin
     return result;
 }
 
-ToolResult ToolDispatcher::ExecuteShell(const std::string& command,
-                                        bool permission_approved) const {
+ToolResult ToolDispatcher::ExecuteShell(const std::string& command, bool permission_approved) {
     const auto request = permission_manager_.EvaluateRisk("shell_exec", command);
     if (!permission_manager_.IsAutoApproved(request) && !permission_approved) {
         return NeedPermissionResult(request);
     }
 
     const auto started_at = std::chrono::steady_clock::now();
+
+    std::string directory;
+    if (TryParseChangeDirectoryCommand(command, directory)) {
+        ToolResult result;
+
+        if (directory.empty()) {
+            result.error = "Usage: shell cd <directory>";
+            return result;
+        }
+
+        namespace fs = std::filesystem;
+        const fs::path input_path(directory);
+        fs::path target =
+            input_path.is_absolute() ? input_path : shell_working_directory_ / input_path;
+
+        std::error_code error;
+        target = fs::weakly_canonical(target, error);
+        if (error || !fs::is_directory(target, error) || error) {
+            result.error = "Cannot change directory: " + target.string();
+            return result;
+        }
+
+        shell_working_directory_ = target;
+        result.success = true;
+        result.output = "Shell working directory: " + shell_working_directory_.string();
+        MarkExecution(result, "ShellSession",
+                      "cd " + directory + " ->" + shell_working_directory_.string(), started_at);
+        return result;
+    }
+    ShellOptions options;
+    options.workingDirectory = shell_working_directory_.string();
+
     ShellTool shell_tool;
-    const auto shell_result = shell_tool.Execute(command);
+    const auto shell_result = shell_tool.Execute(command, options);
 
     ToolResult result;
     result.success = shell_result.success;
@@ -424,7 +626,10 @@ ToolResult ToolDispatcher::ExecuteShell(const std::string& command,
             result.error += "\n" + shell_result.errorOutput;
         }
     }
-    MarkExecution(result, "ShellTool", "command=" + command, started_at);
+
+    MarkExecution(result, "ShellTool",
+                  "cwd=" + shell_working_directory_.string() + ", command = " + command,
+                  started_at);
     return result;
 }
 
@@ -521,8 +726,7 @@ ToolResult ToolDispatcher::ExecuteReplay(const std::string& task_id) const {
     return result;
 }
 
-ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id,
-                                        bool permission_approved) const {
+ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id, bool permission_approved) {
     storage::Storage storage;
     agent::Task task;
 
@@ -551,28 +755,15 @@ ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id,
 ToolResult ToolDispatcher::ExecuteDiff(const std::string& path) const {
     ToolResult result;
 
-    // diff <path> — 展示指定文件的 diff
-    if (!path.empty()) {
-        auto it = diffs_.find(path);
-        if (it == diffs_.end()) {
-            result.error = "No diff available for: " + path;
-            return result;
-        }
-        devops::tui::DiffRenderer diff_renderer;
-        result.success = true;
-        result.output = diff_renderer.Render(it->second, 80);
+    const std::string& target = path.empty() ? last_diff_file_ : path;
+    if (target.empty()) {
+        result.error = "No diff available. Edit or write a file first.";
         return result;
     }
 
-    // diff — 展示最近一次编辑的 diff
-    if (last_diff_file_.empty() || diffs_.empty()) {
-        result.error = "No diff available. Edit a file first.";
-        return result;
-    }
-
-    auto it = diffs_.find(last_diff_file_);
+    const auto it = diffs_.find(target);
     if (it == diffs_.end()) {
-        result.error = "No diff available.";
+        result.error = "No diff available for: " + target;
         return result;
     }
 
@@ -581,5 +772,194 @@ ToolResult ToolDispatcher::ExecuteDiff(const std::string& path) const {
     result.output = diff_renderer.Render(it->second, 80);
     return result;
 }
+
+ToolResult ToolDispatcher::ExecuteWebSearch(const std::string& query) const {
+    const auto started_at = std::chrono::steady_clock::now();
+
+    WebSearchTool web_search_tool;
+    const auto search_response = web_search_tool.Search(query, 5);
+
+    ToolResult result;
+    result.success = search_response.success;
+
+    if (!search_response.success) {
+        result.error = "WebSearchTool failed: " + search_response.error;
+
+        MarkExecution(result, "WebSearchTool", "query=" + query, started_at);
+
+        return result;
+    }
+
+    std::ostringstream output;
+    output << "=== Web Search ===\n";
+    output << "Provider: " << search_response.provider << "\n";
+    output << "Query: " << query << "\n";
+    output << "Results: " << search_response.results.size() << "\n";
+
+    if (search_response.results.empty()) {
+        output << "No matching results.\n";
+    }
+
+    for (std::size_t index = 0; index < search_response.results.size(); index++) {
+        const auto& item = search_response.results[index];
+
+        output << "\n" << index + 1 << ". " << item.title << "\n";
+        output << "   URL: " << item.url << "\n";
+        output << "   " << item.snippet << "\n";
+    }
+
+    result.output = output.str();
+
+    MarkExecution(result, "WebSearchTool",
+                  "provider=" + search_response.provider + ", query=" + query, started_at);
+
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteMcpTools() const {
+    const auto started_at = std::chrono::steady_clock::now();
+    const auto tools = mcp_client_.ListTools();
+    const auto runtime_error = mcp_client_.LastError();
+
+    ToolResult result;
+    std::ostringstream output;
+    output << "=== MCP Tools (" << tools.size() << ") ===\n";
+    if (tools.empty()) {
+        output << "No discoverable MCP tools.\n";
+        output << "Try 'mcp servers' to inspect configured servers.\n";
+    }
+    for (const auto& tool : tools) {
+        output << QualifiedMcpToolName(tool) << " - " << tool.description << "\n";
+        if (!tool.usage.empty()) {
+            output << "  Usage: " << QualifiedMcpUsage(tool) << "\n";
+        }
+    }
+    if (!runtime_error.empty()) {
+        output << "Warning: Partial MCP tool discovery failure: " << runtime_error << "\n";
+    }
+
+    result.success = !tools.empty();
+    result.output = output.str();
+    if (tools.empty()) {
+        result.error = runtime_error.empty() ? "No discoverable MCP tools." : runtime_error;
+    }
+    MarkExecution(result, "McpClient", "list_tools", started_at);
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteMcpServers() const {
+    const auto started_at = std::chrono::steady_clock::now();
+    const auto servers = mcp_client_.ListServerStates();
+
+    ToolResult result;
+    std::ostringstream output;
+    output << "=== MCP Servers (" << servers.size() << ") ===\n";
+    for (const auto& server : servers) {
+        output << server.name << " [" << server.transport << "]"
+               << " status=" << server.status << "\n";
+        output << "  Location: " << server.location << "\n";
+        if (!server.message.empty()) {
+            output << "  Note: " << server.message << "\n";
+        }
+    }
+
+    result.success = true;
+    result.output = output.str();
+    MarkExecution(result, "McpClient", "list_servers", started_at);
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteMcpCall(const std::string& tool_name,
+                                          const std::string& arguments,
+                                          bool permission_approved) const {
+    if (!IsDemoMcpTool(tool_name)) {
+        const auto request = EvaluateMcpRisk(permission_manager_, tool_name, arguments);
+        if (!permission_manager_.IsAutoApproved(request) && !permission_approved) {
+            return NeedPermissionResult(request);
+        }
+    }
+
+    const auto started_at = std::chrono::steady_clock::now();
+    const auto call_result = mcp_client_.CallTool(tool_name, arguments);
+
+    ToolResult result;
+    result.success = call_result.success;
+    if (call_result.success) {
+        result.output = "=== MCP Call: " + tool_name + " ===\n";
+        result.output +=
+            call_result.output.empty() ? "MCP tool finished with no output." : call_result.output;
+    }
+    result.error = call_result.error;
+    MarkExecution(result, "McpClient", "tool=" + tool_name + ", arguments=" + arguments,
+                  started_at);
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecutePwd() const {
+    ToolResult result;
+    result.success = true;
+    result.output = "Current directory: " + shell_working_directory_.string();
+    return result;
+}
+
+
+ToolResult ToolDispatcher::ExecuteList(const std::string& path) const {
+    const auto started_at = std::chrono::steady_clock::now();
+
+    ToolResult result;
+    std::error_code ec;
+    namespace fs = std::filesystem;
+
+    fs::path target = fs::absolute(fs::path(path), ec);
+    if (ec) {
+        result.error = "Failed to resolve path: " + ec.message();
+        return result;
+    }
+
+    if (!fs::exists(target, ec) || ec) {
+        result.error = "Path does not exist: " + target.string();
+        return result;
+    }
+
+    if (!fs::is_directory(target, ec) || ec) {
+        result.error = "Not a directory: " + target.string();
+        return result;
+    }
+
+    std::ostringstream output;
+    output << "📁 " << target.string() << "\n\n";
+
+    for (const auto& entry : fs::directory_iterator(target, ec)) {
+        if (ec) break;
+
+        std::string name = entry.path().filename().string();
+        bool is_dir = entry.is_directory(ec);
+
+        if (is_dir) {
+            output << "  📁 " << name << "\n";
+        } else {
+            auto size = entry.file_size(ec);
+            output << "  📄 " << name;
+            if (!ec && size > 0) {
+                output << " (" << size << " bytes)";
+            }
+            output << "\n";
+        }
+    }
+
+    if (ec) {
+        result.error = "Error reading directory: " + ec.message();
+        return result;
+    }
+
+    result.success = true;
+    result.output = output.str();
+    MarkExecution(result, "ListTool", "path=" + path, started_at);
+    return result;
+}
+
+
+
+
 
 }  // namespace devops::tools

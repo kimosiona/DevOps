@@ -4,9 +4,33 @@
 #include <iterator>
 #include <memory>
 #include <regex>
+#include <string>
 #include <utility>
 
 #include "skills/BuiltinSkills.h"
+#include "skills/WebSearchSkillExecutor.h"
+
+namespace {
+
+std::string ExtractStringField(const std::string& object, const std::string& field) {
+    const std::regex pattern("\"" + field + "\"\\s*:\\s*\"([^\"]*)\"");
+    std::smatch match;
+    if (std::regex_search(object, match, pattern)) {
+        return match[1].str();
+    }
+    return "";
+}
+
+bool ExtractBoolField(const std::string& object, const std::string& field, bool default_value) {
+    const std::regex pattern("\"" + field + R"("\s*:\s*(true|false))");
+    std::smatch match;
+    if (std::regex_search(object, match, pattern)) {
+        return match[1].str() == "true";
+    }
+    return default_value;
+}
+
+}  // namespace
 
 namespace devops::skills {
 
@@ -15,7 +39,18 @@ SkillRegistry::SkillRegistry() {
         "builtin:file_summary", "Read a local source or document file.", "read "));
     RegisterExecutor(std::make_unique<CommandSkillExecutor>(
         "builtin:shell", "Run a shell command through permission checks.", "shell "));
-
+    RegisterExecutor(std::make_unique<CommandSkillExecutor>(
+        "builtin:build_project", "Configure and build the project.",
+        "shell cmake -S . -B build && cmake --build build", false));
+    RegisterExecutor(std::make_unique<CommandSkillExecutor>(
+        "builtin:run_tests", "Run project tests.",
+        "shell ctest --test-dir build --output-on-failure", false));
+    RegisterExecutor(std::make_unique<CommandSkillExecutor>(
+        "builtin:format_code", "Format project source code.", "shell ./scripts/format.sh", false));
+    RegisterExecutor(
+        std::make_unique<CommandSkillExecutor>("builtin:git_status", "Show the current Git status.",
+                                               "shell git status --short --branch", false));
+    RegisterExecutor(std::make_unique<WebSearchSkillExecutor>());
     const std::vector<std::string> paths = {
         "config/skills.json",
         "../config/skills.json",
@@ -43,20 +78,26 @@ bool SkillRegistry::LoadFromFile(const std::string& path) {
     const std::string json((std::istreambuf_iterator<char>(file)),
                            std::istreambuf_iterator<char>());
 
-    const std::regex skill_pattern(
-        R"skill(\{\s*"name"\s*:\s*"([^"]+)"\s*,\s*"description"\s*:\s*"([^"]*)"\s*,\s*"enabled"\s*:\s*(true|false)\s*,\s*"command"\s*:\s*"([^"]+)"\s*\})skill");
+    const std::regex skill_pattern(R"skill(\{[^{}]*"name"\s*:\s*"[^"]+"[^{}]*\})skill");
 
     std::vector<Skill> loaded_skills;
 
     for (std::sregex_iterator iterator(json.begin(), json.end(), skill_pattern);
          iterator != std::sregex_iterator(); ++iterator) {
-        const std::smatch& match = *iterator;
+        const std::string object = iterator->str();
 
         Skill skill;
-        skill.name = match[1].str();
-        skill.description = match[2].str();
-        skill.enabled = match[3].str() == "true";
-        skill.command = match[4].str();
+        skill.name = ExtractStringField(object, "name");
+        skill.description = ExtractStringField(object, "description");
+        skill.enabled = ExtractBoolField(object, "enabled", true);
+        skill.command = ExtractStringField(object, "command");
+        skill.usage = ExtractStringField(object, "usage");
+        skill.arguments_required = ExtractBoolField(object, "arguments_required", false);
+
+        if (skill.name.empty() || skill.command.empty()) {
+            continue;
+        }
+
         loaded_skills.push_back(skill);
     }
 
@@ -117,6 +158,23 @@ const Skill* SkillRegistry::Find(const std::string& name) const {
     return nullptr;
 }
 
+bool SkillRegistry::ValidateArguments(const Skill& skill, const std::string& arguments,
+                                      std::string& error) const {
+    const bool arguments_empty = arguments.find_first_not_of(" \t\n\r") == std::string::npos;
+
+    if (skill.arguments_required && arguments_empty) {
+        if (!skill.usage.empty()) {
+            error = "Usage: " + skill.usage;
+        } else {
+            error = "Skill arguments are required: " + skill.name;
+        }
+        return false;
+    }
+
+    error.clear();
+    return true;
+}
+
 SkillInvocation SkillRegistry::Invoke(const std::string& name, const std::string& arguments) const {
     SkillInvocation result;
 
@@ -124,17 +182,26 @@ SkillInvocation SkillRegistry::Invoke(const std::string& name, const std::string
 
     if (skill == nullptr) {
         result.error = "Unknown skill: " + name;
+        result.success = false;
         return result;
     }
 
     if (!skill->enabled) {
         result.error = "Skill is disabled: " + skill->name;
+        result.success = false;
+        return result;
+    }
+
+    std::string validation_error;
+    if (!ValidateArguments(*skill, arguments, validation_error)) {
+        result.error = validation_error;
         return result;
     }
 
     const auto executor = executors_.find(skill->command);
     if (executor == executors_.end()) {
         result.error = "No executor registered for: " + skill->command;
+        result.success = false;
         return result;
     }
 

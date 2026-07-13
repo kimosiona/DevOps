@@ -1,18 +1,27 @@
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "agent/Agent.h"
 #include "agent/Task.h"
 #include "context/ContextManager.h"
+#include "mcp/McpClient.h"
 #include "permission/PermissionManager.h"
 #include "permission/RiskLevel.h"
 #include "skills/SkillRegistry.h"
+#include "skills/WebSearchSkillExecutor.h"
 #include "storage/HistoryStorage.h"
 #include "storage/ReplayService.h"
+#include "tools/BailianWebSearchProvider.h"
+#include "tools/HttpClient.h"
+#include "tools/MockWebSearchProvider.h"
 #include "tools/ToolDispatcher.h"
+#include "tools/WebSearchTool.h"
 
 namespace {
 
@@ -32,21 +41,130 @@ std::string ReadTextFile(const std::string& path) {
     return content.str();
 }
 
+std::string EscapeJson(const std::string& value) {
+    std::string escaped;
+    for (char character : value) {
+        if (character == '\\' || character == '"') {
+            escaped.push_back('\\');
+        }
+        escaped.push_back(character);
+    }
+    return escaped;
+}
+
+class FakeHttpClient final : public devops::tools::HttpClient {
+   public:
+    devops::tools::HttpResponse response;
+    mutable std::string last_url;
+    mutable std::vector<std::string> last_headers;
+    mutable std::string last_body;
+
+    devops::tools::HttpResponse Get(const std::string& url,
+                                    const std::vector<std::string>& headers) const override {
+        last_url = url;
+        last_headers = headers;
+        return response;
+    }
+
+    devops::tools::HttpResponse Post(const std::string& url,
+                                     const std::vector<std::string>& headers,
+                                     const std::string& body) const override {
+        last_url = url;
+        last_headers = headers;
+        last_body = body;
+        return response;
+    }
+};
+
+void UseMockWebSearchForTests() {
+#ifdef _WIN32
+    _putenv_s("WEB_SEARCH_PROVIDER", "mock");
+#else
+    setenv("WEB_SEARCH_PROVIDER", "mock", 1);
+#endif
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char* argv[]) {
     namespace fs = std::filesystem;
     using devops::agent::Task;
     using devops::agent::TaskStatus;
 
+    UseMockWebSearchForTests();
+
     std::error_code error_code;
     fs::remove_all("data", error_code);
-    fs::remove_all("logs", error_code);
+    fs::remove("logs/execution.log", error_code);
     fs::remove("flow.txt", error_code);
 
     devops::tools::ToolDispatcher dispatcher;
 
+    const auto fixture_server =
+        fs::absolute(argc > 0 ? fs::path(argv[0]) : fs::path("devops_tests")).parent_path() /
+        "mcp_test_server";
+    const std::string quoted_fixture_command = "\"" + fixture_server.string() + "\"";
+    {
+        std::ofstream config("mcp-fixture-config.json");
+        config << "{\"servers\":[{\"name\":\"fixture\",\"transport\":\"stdio\","
+               << "\"command\":\"" << EscapeJson(quoted_fixture_command)
+               << "\",\"enabled\":true}]}";
+    }
+    {
+        devops::mcp::McpClient fixture_client("mcp-fixture-config.json");
+        const auto tools = fixture_client.ListTools();
+        Check(tools.size() == 1 && tools[0].name == "echo",
+              "MCP client should discover tools from a stdio server");
+        const auto call = fixture_client.CallTool("fixture.echo", "text=hello");
+        Check(call.success && call.output.find("fixture: hello") != std::string::npos,
+              "MCP client should call a discovered stdio tool");
+    }
+    {
+        std::ofstream config("mcp-failing-config.json");
+        config << "{\"servers\":[{\"name\":\"failing\",\"transport\":\"stdio\","
+               << "\"command\":\"" << EscapeJson(quoted_fixture_command + " --fail")
+               << "\",\"enabled\":true}]}";
+    }
+    {
+        devops::mcp::McpClient failing_client("mcp-failing-config.json");
+        Check(failing_client.ListTools().empty(),
+              "MCP client should not report tools from a failed server");
+        Check(failing_client.LastError().find("fixture startup failure") != std::string::npos,
+              "MCP startup errors should include captured server stderr");
+    }
+
+    const auto demo_mcp = dispatcher.Execute("mcp call demo.echo permission-check");
+    Check(demo_mcp.success, "built-in read-only MCP demo tool should run without confirmation");
+    const auto mcp_write_request =
+        dispatcher.Execute("mcp call filesystem.write_file path=mcp-test.txt content=hello");
+    Check(mcp_write_request.need_permission,
+          "mutating MCP tools should require explicit permission");
+    Check(mcp_write_request.permission_request.risk_level == devops::permission::RiskLevel::High,
+          "mutating MCP tools should be classified as high risk");
+
+    fs::remove_all("shell-cd-fixture", error_code);
+    fs::create_directories("shell-cd-fixture", error_code);
+    Check(!error_code, "shell cd fixture directory should be created");
+    {
+        std::ofstream marker("shell-cd-fixture/marker.txt");
+        marker << "fixture";
+    }
+
+    const auto enter_fixture = dispatcher.Execute("shell cd shell-cd-fixture");
+    Check(enter_fixture.success, "shell cd should update the session directory");
+
+    const auto list_fixture = dispatcher.Execute("shell ls");
+    Check(list_fixture.success, "shell ls should execute in the changed directory");
+    Check(list_fixture.output.find("marker.txt") != std::string::npos,
+          "shell ls should use the changed session directory");
+
+    const auto return_to_root = dispatcher.Execute("shell cd ..");
+    Check(return_to_root.success, "shell cd .. should restore the previous directory");
+    fs::remove_all("shell-cd-fixture", error_code);
+
     devops::skills::SkillRegistry skill_registry;
+    Check(std::string(devops::skills::kWebSearchSkillExecutorKey) == "builtin:web_search",
+          "web search Skill interface should expose a stable executor key");
     const auto file_skill = skill_registry.Invoke("file_summary", "flow.txt");
     Check(file_skill.success, "file_summary skill should resolve");
     Check(file_skill.command == "read flow.txt",
@@ -57,12 +175,34 @@ int main() {
     Check(shell_skill.command == "shell pwd",
           "shell_command skill should resolve through its executor");
 
+    const auto web_search_skill = skill_registry.Invoke("web_search", "CMake build");
+    Check(web_search_skill.success, "web_search skill should resolve");
+    Check(web_search_skill.command == "web search CMake build",
+          "web_search skill should resolve through its executor");
+
+    const auto missing_web_search_arguments = skill_registry.Invoke("web_search", "");
+    Check(!missing_web_search_arguments.success,
+          "web_search skill should reject missing arguments");
+    Check(missing_web_search_arguments.error == "Usage: skill web_search <query>",
+          "missing web_search arguments should return usage");
+
     const auto missing_skill_arguments = skill_registry.Invoke("file_summary", "");
     Check(!missing_skill_arguments.success, "skill should reject missing arguments");
 
     const auto empty_context = dispatcher.Execute("context");
     Check(empty_context.success, "empty context should be a successful command");
     Check(empty_context.output == "No context found.", "empty context should explain its state");
+
+    const auto missing_arguments = skill_registry.Invoke("file_summary", "");
+
+    Check(!missing_arguments.success, "file_summary should reject missing arguments");
+
+    Check(missing_arguments.error == "Usage: skill file_summary <path>",
+          "missing arguments should return usage");
+
+    const auto unknown_skill = skill_registry.Invoke("unknown_skill", "test");
+
+    Check(!unknown_skill.success, "unknown skill should fail");
 
     devops::context::ContextManager context_manager("data/context-test.txt");
     Check(context_manager.GetMessages().empty(), "missing context file should load as empty");
@@ -248,6 +388,110 @@ int main() {
     Check(show_context_task.result.find("=== Context (2 messages) ===") != std::string::npos,
           "context after clear should not restore messages from before clear");
 
+    auto mock_search_provider = std::make_shared<devops::tools::MockWebSearchProvider>();
+
+    devops::tools::WebSearchTool web_search_tool(mock_search_provider);
+
+    const auto empty_web_search = web_search_tool.Search("");
+    Check(!empty_web_search.success, "web search should reject an empty query");
+    Check(!empty_web_search.error.empty(), "empty web search should return an error");
+
+    const auto zero_result_limit = web_search_tool.Search("CMake", 0);
+    Check(!zero_result_limit.success, "web search should reject a zero result limit");
+
+    const auto cmake_search = web_search_tool.Search("CMake build", 3);
+    Check(cmake_search.success, "mock web search should succeed");
+    Check(!cmake_search.results.empty(), "CMake search should return a result");
+    Check(cmake_search.results.size() <= 3, "web search should respect max_results");
+    Check(cmake_search.results[0].title.find("CMake") != std::string::npos,
+          "CMake result should be ranked first");
+
+    const auto no_match_search = web_search_tool.Search("rust cargo ownership");
+    Check(no_match_search.success, "a web search with no matches should still succeed");
+    Check(no_match_search.results.empty(), "a web search with no matches should be empty");
+
+    auto fake_http_client = std::make_shared<FakeHttpClient>();
+    fake_http_client->response.transport_success = true;
+    fake_http_client->response.status_code = 200;
+    fake_http_client->response.body = R"json({
+        "output": {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "Search completed."
+                    },
+                    "finish_reason": "stop"
+                }
+            ],
+            "search_info": {
+                "search_results": [
+                    {
+                        "index": 1,
+                        "title": "CMake Documentation",
+                        "url": "https://cmake.org/cmake/help/latest/",
+                        "site_name": "CMake"
+                    }
+                ]
+            }
+        }
+    })json";
+
+    auto bailian_search_provider = std::make_shared<devops::tools::BailianWebSearchProvider>(
+        "dashscope-test-key", fake_http_client, "https://dashscope.test/generation", "qwen-plus");
+    devops::tools::WebSearchTool bailian_search_tool(bailian_search_provider);
+
+    const auto bailian_search = bailian_search_tool.Search("CMake build", 3);
+    Check(bailian_search.success, "Bailian web search response should be parsed");
+    Check(bailian_search.provider == "bailian", "Bailian web search should identify its provider");
+    Check(bailian_search.results.size() == 1, "Bailian web search should return parsed sources");
+    Check(bailian_search.results[0].url == "https://cmake.org/cmake/help/latest/",
+          "Bailian web search should parse source URLs");
+    Check(fake_http_client->last_url == "https://dashscope.test/generation",
+          "Bailian web search should use the configured endpoint");
+    Check(fake_http_client->last_body.find("\"enable_search\":true") != std::string::npos,
+          "Bailian web search should enable online search");
+
+    bool bailian_token_header_found = false;
+    for (const auto& header : fake_http_client->last_headers) {
+        if (header == "Authorization: Bearer dashscope-test-key") {
+            bailian_token_header_found = true;
+            break;
+        }
+    }
+    Check(bailian_token_header_found, "Bailian web search should send the API key");
+
+    const auto missing_web_query = dispatcher.Execute("web search");
+    Check(!missing_web_query.success, "web search command should reject a missing query");
+    Check(missing_web_query.error == devops::tools::kWebSearchUsage,
+          "missing web search query should return usage");
+
+    const auto web_command = dispatcher.Execute("web search CMake build");
+    Check(web_command.success, "web search command should succeed");
+    Check(web_command.output.find("Provider: mock") != std::string::npos,
+          "web search output should identify mock provider");
+    Check(web_command.output.find("CMake") != std::string::npos,
+          "web search command should include CMake result");
+
+    const auto web_search_skill_command = dispatcher.Execute("skill web_search CMake build");
+    Check(web_search_skill_command.success, "web_search skill command should succeed");
+    Check(web_search_skill_command.output.find("Provider: mock") != std::string::npos,
+          "web_search skill output should identify mock provider");
+    Check(web_search_skill_command.output.find("Query: CMake build") != std::string::npos,
+          "web_search skill output should include the query");
+
+    const auto no_match_web_command = dispatcher.Execute("web search rust cargo ownership");
+    Check(no_match_web_command.success, "web search command with no matches should succeed");
+    Check(no_match_web_command.output.find("No matching results.") != std::string::npos,
+          "web search command should explain when no results match");
+
+    devops::agent::Agent help_agent;
+    auto help_task = help_agent.CreateTask("help");
+    help_task = help_agent.RunTask(help_task);
+    Check(help_task.status == TaskStatus::Done, "help command should complete successfully");
+    Check(help_task.result.find("web search <query>") != std::string::npos,
+          "help command should list web search");
+
     devops::agent::Agent rerun_context_agent;
     auto stale_context_task = rerun_context_agent.CreateTask("unknown-before-rerun-clear");
     stale_context_task = rerun_context_agent.RunTask(stale_context_task);
@@ -284,10 +528,12 @@ int main() {
 
     fs::remove("flow.txt", error_code);
     fs::remove("permission-test-rules.json", error_code);
+    fs::remove("mcp-fixture-config.json", error_code);
+    fs::remove("mcp-failing-config.json", error_code);
     fs::remove("data/context-test.txt", error_code);
     fs::remove("data/context-test-corrupt.txt", error_code);
     fs::remove_all("data", error_code);
-    fs::remove_all("logs", error_code);
+    fs::remove("logs/execution.log", error_code);
 
     if (failures != 0) {
         std::cerr << failures << " test(s) failed\n";

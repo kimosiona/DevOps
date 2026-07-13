@@ -235,7 +235,8 @@
   replay task-1
   rerun task-1
   mcp tools
-  mcp call echo hello
+  mcp call demo.echo hello
+  mcp call filesystem.list_allowed_directories
   ```
 
 - 帮助列表
@@ -295,11 +296,16 @@
   -> Planning...
   耗时时间： 7ms
   --- Output ---
-  === MCP Tools (2) ===
-  echo - Return the provided text for MCP connectivity checks.
-  Usage: mcp call echo <text>
-  project_info - Show basic information about this AI Coding Agent project.
-  Usage: mcp call project_info
+  === MCP Tools (16) ===
+  demo.echo - Return the provided text for MCP connectivity checks.
+  Usage: mcp call demo.echo <text>
+  demo.project_info - Show basic information about this AI Coding Agent project.
+  Usage: mcp call demo.project_info
+  filesystem.read_text_file - Read a text file within allowed directories.
+  Usage: mcp call filesystem.read_text_file path=README.md
+  ...
+  filesystem.list_allowed_directories - List allowed filesystem roots.
+  Usage: mcp call filesystem.list_allowed_directories
   ```
 
 - 调出可用的mcp tool并说明其用法
@@ -308,16 +314,17 @@
 
 - input :
 
-  ```mcp call ehco <text>```
+  ```mcp call demo.echo hello```
 
 - expected output :
 
   ```bash
-  [task-20] status = waiting, input = "mcp call echo hello"
+  [task-20] status = waiting, input = "mcp call demo.echo hello"
   -> Planning...
   耗时时间： 8ms
   --- Output ---
-  MCP echo: hello
+  === MCP Call: demo.echo ===
+  [demo] MCP echo: hello
   --- End ---
   ```
 
@@ -327,12 +334,12 @@
 
 - input :
 
-  ```mcp call project_info```
+  ```mcp call demo.project_info```
 
 - expected output :
 
   ```bash
-  [task-21] status = waiting, input = "mcp call project_info"
+  [task-21] status = waiting, input = "mcp call demo.project_info"
   -> Planning...
   耗时时间： 8ms
   --- Output ---
@@ -404,4 +411,3 @@
   ``` bash
   Bye.
 - 退出并结束
-  

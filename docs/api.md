@@ -129,6 +129,52 @@ skill <name> [arguments]
 - 得到内部命令后返回 ToolDispatcher 继续执行
 ```
 
+### Web Search Skill
+
+`WebSearchSkillExecutor` 已实现 Web Search 的 Skill 命令转换，并以
+`builtin:web_search` 为执行器键注册到 `SkillRegistry`。对应配置如下：
+
+```json
+{
+  "name": "web_search",
+  "description": "Search for relevant sources through the Web Search tool.",
+  "enabled": true,
+  "command": "builtin:web_search",
+  "usage": "skill web_search <query>",
+  "arguments_required": true
+}
+```
+
+执行器遵守以下接口契约：
+
+```text
+executor key: builtin:web_search
+input:         skill web_search <query>
+internal cmd:  web search <query>
+empty input:   返回 Usage 错误
+execution:     内部命令交回 ToolDispatcher，不直接访问网络
+```
+
+完整调用流程：
+
+```text
+skill web_search <query>
+-> SkillRegistry
+-> WebSearchSkillExecutor
+-> web search <query>
+-> ToolDispatcher
+-> WebSearchTool
+```
+
+`WebSearchSkillExecutor` 只负责参数校验和内部命令生成，不直接创建
+`WebSearchTool`，也不直接访问网络。底层 Web Search 支持以下 Provider：
+
+- `mock`：离线测试数据；
+- `bailian`：真实联网实现，通过 `DASHSCOPE_API_KEY` 调用百炼。
+
+切换 Provider 不需要改变 `skill web_search <query>` 命令。百炼使用 POST JSON，
+因此 `HttpClient` 同时提供 `Get` 和 `Post` 接口。
+
 ## Context
 
 ```text
@@ -188,6 +234,10 @@ McpTool
 
 ```text
 MCP 命令
+- mcp servers
 - mcp tools
-- mcp call <tool-name> [arguments]
+- mcp call <server.tool-name> [arguments]
+
+只读 MCP 工具可以自动执行；修改型和未知 MCP 工具通过 `PermissionManager`
+返回高风险确认请求，用户批准后才会调用 MCP Server。
 ```

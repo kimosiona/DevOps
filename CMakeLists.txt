@@ -6,6 +6,9 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+find_package(CURL REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
+
 if(MSVC)
     add_compile_options(/utf-8)
 endif()
@@ -15,6 +18,11 @@ add_library(devops_core
     src/context/ContextManager.cpp
     src/permission/PermissionManager.cpp
     src/permission/RiskLevel.cpp
+    src/mcp/McpJson.cpp
+    src/mcp/McpArguments.cpp
+    src/mcp/McpStdioTransport.cpp
+    src/mcp/McpProtocol.cpp
+    src/mcp/McpClient.cpp
     src/logging/Logger.cpp
     src/logging/ExecutionLog.cpp
     src/storage/HistoryStorage.cpp
@@ -26,9 +34,22 @@ add_library(devops_core
     src/tools/ToolDispatcher.cpp
     src/skills/BuiltinSkills.cpp
     src/skills/SkillRegistry.cpp
+    src/skills/WebSearchSkillExecutor.cpp
+    src/tools/WebSearchTool.cpp
+    src/tui/DiffRenderer.cpp
+    src/tui/TuiRenderer.cpp
+    src/tools/HttpClient.cpp
+    src/tools/MockWebSearchProvider.cpp
+    src/tools/BailianWebSearchProvider.cpp
 )
 
 target_include_directories(devops_core PUBLIC include)
+
+target_link_libraries(devops_core
+    PRIVATE
+        CURL::libcurl
+        nlohmann_json::nlohmann_json
+)
 
 add_executable(devops_app
     src/main.cpp
@@ -40,8 +61,11 @@ target_link_libraries(devops_app PRIVATE devops_core)
 include(CTest)
 
 if(BUILD_TESTING)
+    add_executable(mcp_test_server tests/fixtures/McpTestServer.cpp)
+
     add_executable(devops_tests tests/CoreTests.cpp)
     target_link_libraries(devops_tests PRIVATE devops_core)
+    add_dependencies(devops_tests mcp_test_server)
 
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-workdir")
     add_test(NAME devops_core_tests COMMAND devops_tests)
