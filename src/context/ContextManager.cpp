@@ -12,6 +12,13 @@
 #include <string>
 #include <utility>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace devops::context {
@@ -45,6 +52,22 @@ bool HasStringField(const nlohmann::json& object, const char* field) {
     return object.contains(field) && object[field].is_string();
 }
 
+bool ReplaceContextFile(const fs::path& temporary_path, const fs::path& context_path) {
+#ifdef _WIN32
+    return MoveFileExW(temporary_path.c_str(), context_path.c_str(),
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    std::error_code error;
+    fs::rename(temporary_path, context_path, error);
+    return !error;
+#endif
+}
+
+void RemoveTemporaryFile(const fs::path& temporary_path) {
+    std::error_code error;
+    fs::remove(temporary_path, error);
+}
+
 }  // namespace
 
 ContextManager::ContextManager() : ContextManager("data/context.json") {}
@@ -58,13 +81,13 @@ ContextManager::ContextManager(std::string context_path) : context_path_(std::mo
     Load();
 }
 
-void ContextManager::AddUserInput(const std::string& input, const std::string& task_id) {
-    AddMessage("user", "text", input, task_id);
+bool ContextManager::AddUserInput(const std::string& input, const std::string& task_id) {
+    return AddMessage("user", "text", input, task_id);
 }
 
-void ContextManager::AddAgentOutput(const std::string& output, const std::string& task_id,
+bool ContextManager::AddAgentOutput(const std::string& output, const std::string& task_id,
                                     const std::string& type) {
-    AddMessage("assistant", type, output, task_id);
+    return AddMessage("assistant", type, output, task_id);
 }
 
 const std::vector<ContextMessage>& ContextManager::GetMessages() const {
@@ -151,6 +174,9 @@ bool ContextManager::Load() {
 }
 
 bool ContextManager::Save() const {
+    fs::path temporary_path = context_path_;
+    temporary_path += ".tmp";
+
     try {
         EnsureDataDirectory();
 
@@ -171,14 +197,35 @@ bool ContextManager::Save() const {
             });
         }
 
-        std::ofstream file(context_path_, std::ios::trunc);
+        RemoveTemporaryFile(temporary_path);
+        std::ofstream file(temporary_path, std::ios::binary | std::ios::trunc);
         if (!file.is_open()) {
+            RemoveTemporaryFile(temporary_path);
             return false;
         }
 
         file << document.dump(2) << '\n';
-        return file.good();
+        file.flush();
+        if (!file.good()) {
+            file.close();
+            RemoveTemporaryFile(temporary_path);
+            return false;
+        }
+
+        file.close();
+        if (!file.good()) {
+            RemoveTemporaryFile(temporary_path);
+            return false;
+        }
+
+        if (!ReplaceContextFile(temporary_path, fs::path(context_path_))) {
+            RemoveTemporaryFile(temporary_path);
+            return false;
+        }
+
+        return true;
     } catch (...) {
+        RemoveTemporaryFile(temporary_path);
         return false;
     }
 }
@@ -216,7 +263,7 @@ void ContextManager::EnsureDataDirectory() const {
     }
 }
 
-void ContextManager::AddMessage(const std::string& role, const std::string& type,
+bool ContextManager::AddMessage(const std::string& role, const std::string& type,
                                 const std::string& text, const std::string& task_id) {
     last_error_.clear();
 
@@ -231,7 +278,9 @@ void ContextManager::AddMessage(const std::string& role, const std::string& type
 
     if (!Save()) {
         last_error_ = "Context save failed: unable to write " + context_path_ + ".";
+        return false;
     }
+    return true;
 }
 
 }  // namespace devops::context

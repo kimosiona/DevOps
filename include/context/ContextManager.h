@@ -19,8 +19,8 @@ class ContextManager {
     ContextManager();
     explicit ContextManager(std::string context_path);
 
-    void AddUserInput(const std::string& input, const std::string& task_id = "");
-    void AddAgentOutput(const std::string& output, const std::string& task_id = "",
+    bool AddUserInput(const std::string& input, const std::string& task_id = "");
+    bool AddAgentOutput(const std::string& output, const std::string& task_id = "",
                         const std::string& type = "text");
     const std::vector<ContextMessage>& GetMessages() const;
     bool Clear();
@@ -32,7 +32,7 @@ class ContextManager {
 
    private:
     void EnsureDataDirectory() const;
-    void AddMessage(const std::string& role, const std::string& type, const std::string& text,
+    bool AddMessage(const std::string& role, const std::string& type, const std::string& text,
                     const std::string& task_id);
 
     std::string context_path_;

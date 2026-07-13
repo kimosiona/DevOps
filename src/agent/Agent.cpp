@@ -114,7 +114,9 @@ Task Agent::CreateTask(const std::string& input) {
     const bool is_context_rerun = TryLoadContextRerunCommand(input, storage_, context_rerun_source);
 
     if (!IsContextCommand(input) && !is_context_rerun) {
-        context_.AddUserInput(input, task.id);
+        if (!context_.AddUserInput(input, task.id)) {
+            task.steps.push_back("Context warning: " + context_.GetLastError());
+        }
     }
 
     logger_.LogUserInput(task.id, input);
@@ -136,7 +138,9 @@ Task Agent::RunTask(Task task, bool permission_approved) {
     if (input.empty()) {
         task.status = TaskStatus::Failed;
         task.error = "Input is empty";
-        context_.AddAgentOutput(task.error, task.id, "error");
+        if (!context_.AddAgentOutput(task.error, task.id, "error")) {
+            task.steps.push_back("Context warning: " + context_.GetLastError());
+        }
         storage_.SaveTask(task);
         return task;
     }
@@ -227,12 +231,16 @@ Task Agent::RunTask(Task task, bool permission_approved) {
 
     const bool should_record_context = !IsContextCommand(input) && !is_context_rerun;
     if (task.status == TaskStatus::Done && should_record_context) {
-        context_.AddAgentOutput(task.result, task.id, context_message_type);
+        if (!context_.AddAgentOutput(task.result, task.id, context_message_type)) {
+            task.steps.push_back("Context warning: " + context_.GetLastError());
+        }
         logger_.LogToolResult(task.id, task.result, true);
     } else if (task.status == TaskStatus::Done) {
         logger_.LogToolResult(task.id, task.result, true);
     } else if (task.status != TaskStatus::NeedPermission && should_record_context) {
-        context_.AddAgentOutput(task.error, task.id, "error");
+        if (!context_.AddAgentOutput(task.error, task.id, "error")) {
+            task.steps.push_back("Context warning: " + context_.GetLastError());
+        }
         logger_.LogToolResult(task.id, task.error, false);
         logger_.LogError(task.id, task.error);
     } else if (task.status != TaskStatus::NeedPermission) {
@@ -254,7 +262,9 @@ Task Agent::DenyPermission(Task task) {
 
     logger_.LogStateChange(task.id, previous_status, ToString(task.status));
     logger_.LogError(task.id, task.error);
-    context_.AddAgentOutput(task.error, task.id, "error");
+    if (!context_.AddAgentOutput(task.error, task.id, "error")) {
+        task.steps.push_back("Context warning: " + context_.GetLastError());
+    }
     storage_.SaveTask(task);
     return task;
 }

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -218,10 +219,18 @@ int main(int argc, char* argv[]) {
 
     devops::context::ContextManager context_manager("data/context-test.json");
     Check(context_manager.GetMessages().empty(), "missing context file should load as empty");
-    context_manager.AddUserInput("read README.md", "task-1");
-    context_manager.AddAgentOutput("FileReadTool read: README.md", "task-1", "tool_result");
-    context_manager.AddUserInput("shell pwd", "task-2");
-    context_manager.AddAgentOutput("C:/Users/chuib/Desktop/gittest/DevOps", "task-2", "text");
+    Check(context_manager.AddUserInput("read README.md", "task-1"),
+          "context should report a successful user message save");
+    Check(context_manager.AddAgentOutput("FileReadTool read: README.md", "task-1",
+                                         "tool_result"),
+          "context should report a successful agent message save");
+    Check(context_manager.AddUserInput("shell pwd", "task-2"),
+          "context should save a second user message");
+    Check(context_manager.AddAgentOutput("C:/Users/chuib/Desktop/gittest/DevOps", "task-2",
+                                         "text"),
+          "context should save a second agent message");
+    Check(!fs::exists("data/context-test.json.tmp"),
+          "successful context saves should not leave a temporary file");
 
     const auto context_document =
         nlohmann::json::parse(ReadTextFile("data/context-test.json"));
@@ -277,9 +286,37 @@ int main(int argc, char* argv[]) {
         std::ofstream corrupt_context("data/context-test-corrupt.json");
         corrupt_context << "{ this is not valid JSON";
     }
+    const std::string corrupt_context_content =
+        ReadTextFile("data/context-test-corrupt.json");
     devops::context::ContextManager corrupt_context("data/context-test-corrupt.json");
     Check(corrupt_context.GetMessages().empty(), "corrupt context should fall back to empty");
     Check(!corrupt_context.GetLastError().empty(), "corrupt context should report an error");
+    Check(ReadTextFile("data/context-test-corrupt.json") == corrupt_context_content,
+          "loading corrupt context should preserve the original file");
+
+    fs::create_directory("data/context-save-failure.json", error_code);
+    devops::context::ContextManager failed_context("data/context-save-failure.json");
+    Check(!failed_context.AddUserInput("message that cannot be saved", "task-failure"),
+          "context should report a failed user message save");
+    Check(!failed_context.GetLastError().empty(),
+          "failed context save should expose an error message");
+    Check(!fs::exists("data/context-save-failure.json.tmp"),
+          "failed context save should clean up its temporary file");
+    fs::remove_all("data/context-save-failure.json", error_code);
+
+    fs::remove("data/context.json", error_code);
+    fs::create_directory("data/context.json", error_code);
+    devops::agent::Agent context_warning_agent;
+    auto context_warning_task = context_warning_agent.CreateTask("help");
+    context_warning_task = context_warning_agent.RunTask(context_warning_task);
+    const int context_warning_count = static_cast<int>(std::count_if(
+        context_warning_task.steps.begin(), context_warning_task.steps.end(),
+        [](const std::string& step) { return step.rfind("Context warning: ", 0) == 0; }));
+    Check(context_warning_task.status == TaskStatus::Done,
+          "context save failure should not fail a successful task");
+    Check(context_warning_count == 2,
+          "agent should record user and agent context save failures as warnings");
+    fs::remove_all("data/context.json", error_code);
 
     const auto empty_history = dispatcher.Execute("history");
     Check(empty_history.success, "empty history should be a successful command");
