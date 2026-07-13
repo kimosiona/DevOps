@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -204,33 +205,79 @@ int main(int argc, char* argv[]) {
 
     Check(!unknown_skill.success, "unknown skill should fail");
 
-    devops::context::ContextManager context_manager("data/context-test.txt");
-    Check(context_manager.GetMessages().empty(), "missing context file should load as empty");
-    context_manager.AddUserInput("read README.md");
-    context_manager.AddAgentOutput("FileReadTool read: README.md");
-    context_manager.AddUserInput("shell pwd");
-    context_manager.AddAgentOutput("C:/Users/chuib/Desktop/gittest/DevOps");
+    {
+        std::ofstream legacy_context("data/context.txt");
+        legacy_context << "User: legacy context should be ignored\n";
+    }
+    devops::context::ContextManager ignored_legacy_context;
+    Check(ignored_legacy_context.GetContextPath() == "data/context.json",
+          "default context persistence should use data/context.json");
+    Check(ignored_legacy_context.GetMessages().empty(),
+          "legacy context.txt content should not be migrated automatically");
+    fs::remove("data/context.txt", error_code);
 
-    devops::context::ContextManager loaded_context("data/context-test.txt");
+    devops::context::ContextManager context_manager("data/context-test.json");
+    Check(context_manager.GetMessages().empty(), "missing context file should load as empty");
+    context_manager.AddUserInput("read README.md", "task-1");
+    context_manager.AddAgentOutput("FileReadTool read: README.md", "task-1", "tool_result");
+    context_manager.AddUserInput("shell pwd", "task-2");
+    context_manager.AddAgentOutput("C:/Users/chuib/Desktop/gittest/DevOps", "task-2", "text");
+
+    const auto context_document =
+        nlohmann::json::parse(ReadTextFile("data/context-test.json"));
+    Check(context_document.value("version", 0) == 1,
+          "context JSON should include schema version 1");
+    Check(context_document.value("conversation_id", std::string()) == "default",
+          "context JSON should include the default conversation id");
+    Check(!context_document.value("workspace", std::string()).empty(),
+          "context JSON should include the workspace path");
+    Check(context_document.contains("messages") && context_document["messages"].is_array(),
+          "context JSON should include a messages array");
+    Check(context_document["messages"].size() == 4,
+          "context JSON should persist every structured message");
+    Check(context_document["messages"][0].value("id", std::string()) == "message-1",
+          "context messages should receive stable sequential ids");
+    Check(context_document["messages"][0].value("task_id", std::string()) == "task-1",
+          "context messages should record the owning task id");
+    Check(context_document["messages"][0].value("role", std::string()) == "user",
+          "user input should use the user role");
+    Check(context_document["messages"][0].value("type", std::string()) == "text",
+          "user input should use the text message type");
+    Check(context_document["messages"][1].value("role", std::string()) == "assistant",
+          "agent output should use the assistant role");
+    Check(context_document["messages"][1].value("type", std::string()) == "tool_result",
+          "tool output should keep its structured message type");
+    Check(!context_document["messages"][0].value("timestamp", std::string()).empty(),
+          "context messages should include a timestamp");
+
+    devops::context::ContextManager loaded_context("data/context-test.json");
     const auto loaded_messages = loaded_context.GetMessages();
     Check(loaded_messages.size() == 4, "context should reload multiple saved messages");
-    Check(loaded_messages[0] == "User: read README.md",
+    Check(loaded_messages[0].content == "read README.md",
           "reloaded context should include user message");
-    Check(loaded_messages[1] == "Agent: FileReadTool read: README.md",
+    Check(loaded_messages[0].task_id == "task-1",
+          "reloaded context should preserve the first task id");
+    Check(loaded_messages[1].content == "FileReadTool read: README.md",
           "reloaded context should include agent message");
-    Check(loaded_messages[2] == "User: shell pwd",
+    Check(loaded_messages[1].type == "tool_result",
+          "reloaded context should preserve the tool result type");
+    Check(loaded_messages[2].content == "shell pwd",
           "reloaded context should include second user message");
-    Check(loaded_messages[3] == "Agent: C:/Users/chuib/Desktop/gittest/DevOps",
+    Check(loaded_messages[3].content == "C:/Users/chuib/Desktop/gittest/DevOps",
           "reloaded context should include second agent message");
     Check(loaded_context.Clear(), "context clear should succeed");
-    Check(devops::context::ContextManager("data/context-test.txt").GetMessages().empty(),
+    Check(devops::context::ContextManager("data/context-test.json").GetMessages().empty(),
           "cleared context should reload as empty");
+    const auto cleared_context_document =
+        nlohmann::json::parse(ReadTextFile("data/context-test.json"));
+    Check(cleared_context_document["messages"].empty(),
+          "context clear should persist an empty messages array");
 
     {
-        std::ofstream corrupt_context("data/context-test-corrupt.txt");
-        corrupt_context << "this line has no role prefix\n";
+        std::ofstream corrupt_context("data/context-test-corrupt.json");
+        corrupt_context << "{ this is not valid JSON";
     }
-    devops::context::ContextManager corrupt_context("data/context-test-corrupt.txt");
+    devops::context::ContextManager corrupt_context("data/context-test-corrupt.json");
     Check(corrupt_context.GetMessages().empty(), "corrupt context should fall back to empty");
     Check(!corrupt_context.GetLastError().empty(), "corrupt context should report an error");
 
@@ -356,6 +403,17 @@ int main(int argc, char* argv[]) {
           "execution log should record tool parameters");
     Check(execution_log.find("duration_ms=") != std::string::npos,
           "execution log should record execution duration");
+
+    const auto agent_context_messages =
+        devops::context::ContextManager("data/context.json").GetMessages();
+    Check(agent_context_messages.size() == 2,
+          "agent execution should persist one user and one assistant message");
+    Check(agent_context_messages[0].task_id == logged_task.id,
+          "agent user context should reference the current task");
+    Check(agent_context_messages[1].task_id == logged_task.id,
+          "agent output context should reference the current task");
+    Check(agent_context_messages[1].type == "tool_result",
+          "successful tool execution should persist as a tool result message");
 
     const auto saved_context = dispatcher.Execute("context");
     Check(saved_context.success, "context should show saved conversation");
@@ -530,8 +588,8 @@ int main(int argc, char* argv[]) {
     fs::remove("permission-test-rules.json", error_code);
     fs::remove("mcp-fixture-config.json", error_code);
     fs::remove("mcp-failing-config.json", error_code);
-    fs::remove("data/context-test.txt", error_code);
-    fs::remove("data/context-test-corrupt.txt", error_code);
+    fs::remove("data/context-test.json", error_code);
+    fs::remove("data/context-test-corrupt.json", error_code);
     fs::remove_all("data", error_code);
     fs::remove("logs/execution.log", error_code);
 
