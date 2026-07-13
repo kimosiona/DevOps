@@ -36,6 +36,7 @@ add_library(devops_core
     src/skills/SkillRegistry.cpp
     src/skills/WebSearchSkillExecutor.cpp
     src/tools/WebSearchTool.cpp
+    src/tui/TuiRenderer.cpp
     src/tools/HttpClient.cpp
     src/tools/MockWebSearchProvider.cpp
     src/tools/BailianWebSearchProvider.cpp
