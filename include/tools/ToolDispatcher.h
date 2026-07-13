@@ -33,6 +33,7 @@ class ToolDispatcher {
     ToolResult ExecuteMcpServers() const;
     ToolResult ExecuteMcpTools() const;
     ToolResult ExecutePwd() const;
+    ToolResult ExecuteList(const std::string& path) const;
     ToolResult ExecuteMcpCall(const std::string& tool_name, const std::string& arguments,
                               bool permission_approved = false) const;
 

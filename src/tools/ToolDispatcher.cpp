@@ -326,6 +326,20 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecutePwd();
     }
 
+    if (input == "list" || input == "ls") {
+    return ExecuteList(".");
+    }
+
+    if (input.rfind("list ", 0) == 0) {
+    std::string path = Trim(input.substr(5));
+    return ExecuteList(path);
+    }
+
+    if (input.rfind("ls ", 0) == 0) {
+    std::string path = Trim(input.substr(3));
+    return ExecuteList(path);
+    }
+
     std::string task_id;
     if (input == "history clear") {
         return ExecuteHistoryClear();
@@ -768,5 +782,65 @@ ToolResult ToolDispatcher::ExecutePwd() const {
     result.output = "Current directory: " + shell_working_directory_.string();
     return result;
 }
+
+
+ToolResult ToolDispatcher::ExecuteList(const std::string& path) const {
+    const auto started_at = std::chrono::steady_clock::now();
+
+    ToolResult result;
+    std::error_code ec;
+    namespace fs = std::filesystem;
+
+    fs::path target = fs::absolute(fs::path(path), ec);
+    if (ec) {
+        result.error = "Failed to resolve path: " + ec.message();
+        return result;
+    }
+
+    if (!fs::exists(target, ec) || ec) {
+        result.error = "Path does not exist: " + target.string();
+        return result;
+    }
+
+    if (!fs::is_directory(target, ec) || ec) {
+        result.error = "Not a directory: " + target.string();
+        return result;
+    }
+
+    std::ostringstream output;
+    output << "📁 " << target.string() << "\n\n";
+
+    for (const auto& entry : fs::directory_iterator(target, ec)) {
+        if (ec) break;
+
+        std::string name = entry.path().filename().string();
+        bool is_dir = entry.is_directory(ec);
+
+        if (is_dir) {
+            output << "  📁 " << name << "\n";
+        } else {
+            auto size = entry.file_size(ec);
+            output << "  📄 " << name;
+            if (!ec && size > 0) {
+                output << " (" << size << " bytes)";
+            }
+            output << "\n";
+        }
+    }
+
+    if (ec) {
+        result.error = "Error reading directory: " + ec.message();
+        return result;
+    }
+
+    result.success = true;
+    result.output = output.str();
+    MarkExecution(result, "ListTool", "path=" + path, started_at);
+    return result;
+}
+
+
+
+
 
 }  // namespace devops::tools
