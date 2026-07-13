@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "skills/BuiltinSkills.h"
+#include "skills/WebSearchSkillExecutor.h"
 
 namespace {
 
@@ -49,6 +50,7 @@ SkillRegistry::SkillRegistry() {
     RegisterExecutor(
         std::make_unique<CommandSkillExecutor>("builtin:git_status", "Show the current Git status.",
                                                "shell git status --short --branch", false));
+    RegisterExecutor(std::make_unique<WebSearchSkillExecutor>());
     const std::vector<std::string> paths = {
         "config/skills.json",
         "../config/skills.json",
