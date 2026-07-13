@@ -17,6 +17,14 @@
       "arguments_required": true
     },
     {
+      "name": "web_search",
+      "description": "Search for relevant sources through the Web Search tool.",
+      "enabled": true,
+      "command": "builtin:web_search",
+      "usage": "skill web_search <query>",
+      "arguments_required": true
+    },
+    {
       "name": "build_project",
       "description": "Configure and build the project.",
       "enabled": true,

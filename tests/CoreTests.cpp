@@ -135,6 +135,17 @@ int main(int argc, char* argv[]) {
     Check(shell_skill.command == "shell pwd",
           "shell_command skill should resolve through its executor");
 
+    const auto web_search_skill = skill_registry.Invoke("web_search", "CMake build");
+    Check(web_search_skill.success, "web_search skill should resolve");
+    Check(web_search_skill.command == "web search CMake build",
+          "web_search skill should resolve through its executor");
+
+    const auto missing_web_search_arguments = skill_registry.Invoke("web_search", "");
+    Check(!missing_web_search_arguments.success,
+          "web_search skill should reject missing arguments");
+    Check(missing_web_search_arguments.error == "Usage: skill web_search <query>",
+          "missing web_search arguments should return usage");
+
     const auto missing_skill_arguments = skill_registry.Invoke("file_summary", "");
     Check(!missing_skill_arguments.success, "skill should reject missing arguments");
 
@@ -368,6 +379,13 @@ int main(int argc, char* argv[]) {
           "web search output should identify mock provider");
     Check(web_command.output.find("CMake") != std::string::npos,
           "web search command should include CMake result");
+
+    const auto web_search_skill_command = dispatcher.Execute("skill web_search CMake build");
+    Check(web_search_skill_command.success, "web_search skill command should succeed");
+    Check(web_search_skill_command.output.find("Provider: mock") != std::string::npos,
+          "web_search skill output should identify mock provider");
+    Check(web_search_skill_command.output.find("Query: CMake build") != std::string::npos,
+          "web_search skill output should include the query");
 
     const auto no_match_web_command = dispatcher.Execute("web search rust cargo ownership");
     Check(no_match_web_command.success, "web search command with no matches should succeed");
