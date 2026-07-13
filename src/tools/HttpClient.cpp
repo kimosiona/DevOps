@@ -43,12 +43,8 @@ std::size_t WriteCallback(char* data, std::size_t size, std::size_t count, void*
     return byte_count;
 }
 
-}  // namespace
-
-CurlHttpClient::CurlHttpClient(long timeout_seconds) : timeout_seconds_(timeout_seconds) {}
-
-HttpResponse CurlHttpClient::Get(const std::string& url,
-                                 const std::vector<std::string>& headers) const {
+HttpResponse PerformRequest(const std::string& url, const std::vector<std::string>& headers,
+                            const std::string* request_body, long timeout_seconds) {
     HttpResponse response;
 
     const CURLcode initialization_result = EnsureCurlInitialized();
@@ -85,15 +81,18 @@ HttpResponse CurlHttpClient::Get(const std::string& url,
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, WriteCallback);
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &write_context);
 
+    if (request_body != nullptr) {
+        curl_easy_setopt(handle, CURLOPT_POST, 1L);
+        curl_easy_setopt(handle, CURLOPT_POSTFIELDS, request_body->data());
+        curl_easy_setopt(handle, CURLOPT_POSTFIELDSIZE, static_cast<long>(request_body->size()));
+    }
+
     curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 5L);
-    curl_easy_setopt(handle, CURLOPT_TIMEOUT, timeout_seconds_);
+    curl_easy_setopt(handle, CURLOPT_TIMEOUT, timeout_seconds);
     curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 3L);
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
-
     curl_easy_setopt(handle, CURLOPT_USERAGENT, "DevOps-AI-Coding-Agent/1.0");
-
-    // 让 libcurl 自动处理 gzip、brotli 等压缩格式。
     curl_easy_setopt(handle, CURLOPT_ACCEPT_ENCODING, "");
 
     const CURLcode request_result = curl_easy_perform(handle);
@@ -116,5 +115,19 @@ HttpResponse CurlHttpClient::Get(const std::string& url,
     response.transport_success = true;
     response.body = std::move(write_context.body);
     return response;
+}
+
+}  // namespace
+
+CurlHttpClient::CurlHttpClient(long timeout_seconds) : timeout_seconds_(timeout_seconds) {}
+
+HttpResponse CurlHttpClient::Get(const std::string& url,
+                                 const std::vector<std::string>& headers) const {
+    return PerformRequest(url, headers, nullptr, timeout_seconds_);
+}
+
+HttpResponse CurlHttpClient::Post(const std::string& url, const std::vector<std::string>& headers,
+                                  const std::string& body) const {
+    return PerformRequest(url, headers, &body, timeout_seconds_);
 }
 }  // namespace devops::tools

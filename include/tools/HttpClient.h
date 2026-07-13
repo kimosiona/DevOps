@@ -17,6 +17,9 @@ class HttpClient {
 
     virtual HttpResponse Get(const std::string& url,
                              const std::vector<std::string>& headers) const = 0;
+
+    virtual HttpResponse Post(const std::string& url, const std::vector<std::string>& headers,
+                              const std::string& body) const = 0;
 };
 
 class CurlHttpClient final : public HttpClient {
@@ -25,6 +28,9 @@ class CurlHttpClient final : public HttpClient {
 
     HttpResponse Get(const std::string& url,
                      const std::vector<std::string>& headers) const override;
+
+    HttpResponse Post(const std::string& url, const std::vector<std::string>& headers,
+                      const std::string& body) const override;
 
    private:
     long timeout_seconds_;

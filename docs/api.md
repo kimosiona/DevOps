@@ -167,8 +167,13 @@ skill web_search <query>
 ```
 
 `WebSearchSkillExecutor` 只负责参数校验和内部命令生成，不直接创建
-`WebSearchTool`，也不直接访问网络。底层 Web Search 当前使用 Mock Provider；后续替换为
-HTTP Provider 时，不需要改变 `skill web_search <query>` 命令。
+`WebSearchTool`，也不直接访问网络。底层 Web Search 支持以下 Provider：
+
+- `mock`：离线测试数据；
+- `bailian`：真实联网实现，通过 `DASHSCOPE_API_KEY` 调用百炼。
+
+切换 Provider 不需要改变 `skill web_search <query>` 命令。百炼使用 POST JSON，
+因此 `HttpClient` 同时提供 `Get` 和 `Post` 接口。
 
 ## Context
 
