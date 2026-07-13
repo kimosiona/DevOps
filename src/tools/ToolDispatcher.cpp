@@ -16,6 +16,7 @@
 #include "tools/FileWriteTool.h"
 #include "tools/ShellTool.h"
 #include "tools/ToolResult.h"
+#include "tools/WebSearchTool.h"
 namespace {
 
 std::string Trim(const std::string& text) {
@@ -196,6 +197,18 @@ bool TryParseMcpCallCommand(const std::string& input, std::string& tool_name,
     return !tool_name.empty();
 }
 
+bool TryParseWebSearchCommand(const std::string& input, std::string& query) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "web search ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    query = Trim(trimmed.substr(prefix.size()));
+    return !query.empty();
+}
+
 std::string McpBaseToolName(const std::string& tool_name) {
     const auto separator = tool_name.rfind('.');
     std::string base_name =
@@ -356,6 +369,16 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         result.success = true;
         result.output = output.str();
         return result;
+    }
+
+    std::string web_query;
+
+    if (TryParseWebSearchCommand(input, web_query)) {
+        return ExecuteWebSearch(web_query);
+    }
+
+    if (input == "mcp tools" || input == "mcp_tools") {
+        return ExecuteMcpTools();
     }
 
     if (input == "mcp tools" || input == "mcp_tools") {
@@ -680,6 +703,49 @@ ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id, bool permiss
         result.error =
             "Re-run " + task.id + " failed for input: " + task.input + "\n" + rerun_result.error;
     }
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteWebSearch(const std::string& query) const {
+    const auto started_at = std::chrono::steady_clock::now();
+
+    WebSearchTool web_search_tool;
+    const auto search_response = web_search_tool.Search(query, 5);
+
+    ToolResult result;
+    result.success = search_response.success;
+
+    if (!search_response.success) {
+        result.error = "WebSearchTool failed: " + search_response.error;
+
+        MarkExecution(result, "WebSearchTool", "query=" + query, started_at);
+
+        return result;
+    }
+
+    std::ostringstream output;
+    output << "=== Web Search ===\n";
+    output << "Provider: " << search_response.provider << "\n";
+    output << "Query: " << query << "\n";
+    output << "Results: " << search_response.results.size() << "\n";
+
+    if (search_response.results.empty()) {
+        output << "No matching results.\n";
+    }
+
+    for (std::size_t index = 0; index < search_response.results.size(); index++) {
+        const auto& item = search_response.results[index];
+
+        output << "\n" << index + 1 << ". " << item.title << "\n";
+        output << "   URL: " << item.url << "\n";
+        output << "   " << item.snippet << "\n";
+    }
+
+    result.output = output.str();
+
+    MarkExecution(result, "WebSearchTool",
+                  "provider=" + search_response.provider + ", query=" + query, started_at);
+
     return result;
 }
 

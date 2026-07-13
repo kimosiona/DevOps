@@ -14,6 +14,7 @@
 #include "storage/HistoryStorage.h"
 #include "storage/ReplayService.h"
 #include "tools/ToolDispatcher.h"
+#include "tools/WebSearchTool.h"
 
 namespace {
 
@@ -332,6 +333,29 @@ int main(int argc, char* argv[]) {
           "context after clear should not include messages from before clear");
     Check(show_context_task.result.find("=== Context (2 messages) ===") != std::string::npos,
           "context after clear should not restore messages from before clear");
+
+    devops::tools::WebSearchTool web_search_tool;
+
+    const auto empty_web_search = web_search_tool.Search("");
+    Check(!empty_web_search.success, "web search should reject an empty query");
+    Check(!empty_web_search.error.empty(), "empty web search should return an error");
+
+    const auto zero_result_limit = web_search_tool.Search("CMake", 0);
+    Check(!zero_result_limit.success, "web search should reject a zero result limit");
+
+    const auto cmake_search = web_search_tool.Search("CMake build", 3);
+    Check(cmake_search.success, "mock web search should succeed");
+    Check(!cmake_search.results.empty(), "CMake search should return a result");
+    Check(cmake_search.results.size() <= 3, "web search should respect max_results");
+    Check(cmake_search.results[0].title.find("CMake") != std::string::npos,
+          "CMake result should be ranked first");
+
+    const auto web_command = dispatcher.Execute("web search CMake build");
+    Check(web_command.success, "web search command should succeed");
+    Check(web_command.output.find("Provider: mock") != std::string::npos,
+          "web search output should identify mock provider");
+    Check(web_command.output.find("CMake") != std::string::npos,
+          "web search command should include CMake result");
 
     devops::agent::Agent rerun_context_agent;
     auto stale_context_task = rerun_context_agent.CreateTask("unknown-before-rerun-clear");
