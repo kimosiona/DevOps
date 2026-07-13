@@ -249,6 +249,7 @@ void TuiApp::PrintHelp() const {
 
     std::cout << "  " << Color::Gray << "shell ls -la\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "skill build_project\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "skill web_search CMake build\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "history\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "replay task-1\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
@@ -297,6 +298,8 @@ void TuiApp::PrintHelp(const std::string& command) const {
         std::cout << "    " << Color::Gray << "skill build_project" << Color::Reset << "\n";
         std::cout << "    " << Color::Gray << "skill file_summary README.md" << Color::Reset
                   << "\n";
+        std::cout << "    " << Color::Gray << "skill web_search CMake build" << Color::Reset
+                  << "\n";
         std::cout << "    " << Color::Gray << "skill list" << Color::Reset << "\n";
         std::cout << "\n";
         return;
@@ -315,7 +318,8 @@ void TuiApp::PrintHelp(const std::string& command) const {
         {"skill",
          "skill <name> [arguments]",
          "Execute a registered skill. Use 'skill list' to see all available skills.",
-         {"skill build_project", "skill file_summary README.md", "skill list"},
+         {"skill build_project", "skill file_summary README.md", "skill web_search CMake build",
+          "skill list"},
          {}},
         {"read",
          "read<path>",

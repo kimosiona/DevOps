@@ -31,6 +31,7 @@ add_library(devops_core
     src/tools/ToolDispatcher.cpp
     src/skills/BuiltinSkills.cpp
     src/skills/SkillRegistry.cpp
+    src/skills/WebSearchSkillExecutor.cpp
     src/tools/WebSearchTool.cpp
     src/tui/TuiRenderer.cpp
 )
