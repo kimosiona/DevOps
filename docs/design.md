@@ -191,5 +191,6 @@ data/
 | --- | --- | --- |
 | Skill | 基础命令型 executor 已运行 | 按预留接口实现 Web Search executor |
 | MCP | stdio 工具发现、调用和权限检查已运行 | 扩展更多 MCP Server 配置 |
-| Web | Mock 搜索、结果整理和来源展示已运行 | 接入真实 HTTP Provider |
+| Web | Mock 与百炼 Provider 已运行；百炼负责真实搜索 | 增加缓存与重试策略 |
+| AI | 尚未接入模型推理循环 | 通过独立 `LlmClient` 接入 DeepSeek Tool Calls |
 | Permission | 已统一拦截工具风险 | 不让 Skill/MCP 绕过 |

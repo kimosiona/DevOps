@@ -17,7 +17,7 @@
 #include "skills/WebSearchSkillExecutor.h"
 #include "storage/HistoryStorage.h"
 #include "storage/ReplayService.h"
-#include "tools/BraveWebSearchProvider.h"
+#include "tools/BailianWebSearchProvider.h"
 #include "tools/HttpClient.h"
 #include "tools/MockWebSearchProvider.h"
 #include "tools/ToolDispatcher.h"
@@ -57,11 +57,21 @@ class FakeHttpClient final : public devops::tools::HttpClient {
     devops::tools::HttpResponse response;
     mutable std::string last_url;
     mutable std::vector<std::string> last_headers;
+    mutable std::string last_body;
 
     devops::tools::HttpResponse Get(const std::string& url,
                                     const std::vector<std::string>& headers) const override {
         last_url = url;
         last_headers = headers;
+        return response;
+    }
+
+    devops::tools::HttpResponse Post(const std::string& url,
+                                     const std::vector<std::string>& headers,
+                                     const std::string& body) const override {
+        last_url = url;
+        last_headers = headers;
+        last_body = body;
         return response;
     }
 };
@@ -404,38 +414,52 @@ int main(int argc, char* argv[]) {
     fake_http_client->response.transport_success = true;
     fake_http_client->response.status_code = 200;
     fake_http_client->response.body = R"json({
-        "web": {
-            "results": [
+        "output": {
+            "choices": [
                 {
-                    "title": "CMake Documentation",
-                    "url": "https://cmake.org/cmake/help/latest/",
-                    "description": "Official CMake documentation."
+                    "message": {
+                        "role": "assistant",
+                        "content": "Search completed."
+                    },
+                    "finish_reason": "stop"
                 }
-            ]
+            ],
+            "search_info": {
+                "search_results": [
+                    {
+                        "index": 1,
+                        "title": "CMake Documentation",
+                        "url": "https://cmake.org/cmake/help/latest/",
+                        "site_name": "CMake"
+                    }
+                ]
+            }
         }
     })json";
 
-    auto brave_search_provider =
-        std::make_shared<devops::tools::BraveWebSearchProvider>("test-token", fake_http_client);
-    devops::tools::WebSearchTool brave_search_tool(brave_search_provider);
+    auto bailian_search_provider = std::make_shared<devops::tools::BailianWebSearchProvider>(
+        "dashscope-test-key", fake_http_client, "https://dashscope.test/generation", "qwen-plus");
+    devops::tools::WebSearchTool bailian_search_tool(bailian_search_provider);
 
-    const auto brave_search = brave_search_tool.Search("CMake build", 3);
-    Check(brave_search.success, "Brave web search response should be parsed");
-    Check(brave_search.provider == "brave", "Brave web search should identify its provider");
-    Check(brave_search.results.size() == 1, "Brave web search should return parsed results");
-    Check(brave_search.results[0].title == "CMake Documentation",
-          "Brave web search should parse result titles");
-    Check(fake_http_client->last_url.find("q=CMake%20build") != std::string::npos,
-          "Brave web search should URL-encode the query");
+    const auto bailian_search = bailian_search_tool.Search("CMake build", 3);
+    Check(bailian_search.success, "Bailian web search response should be parsed");
+    Check(bailian_search.provider == "bailian", "Bailian web search should identify its provider");
+    Check(bailian_search.results.size() == 1, "Bailian web search should return parsed sources");
+    Check(bailian_search.results[0].url == "https://cmake.org/cmake/help/latest/",
+          "Bailian web search should parse source URLs");
+    Check(fake_http_client->last_url == "https://dashscope.test/generation",
+          "Bailian web search should use the configured endpoint");
+    Check(fake_http_client->last_body.find("\"enable_search\":true") != std::string::npos,
+          "Bailian web search should enable online search");
 
-    bool brave_token_header_found = false;
+    bool bailian_token_header_found = false;
     for (const auto& header : fake_http_client->last_headers) {
-        if (header == "X-Subscription-Token: test-token") {
-            brave_token_header_found = true;
+        if (header == "Authorization: Bearer dashscope-test-key") {
+            bailian_token_header_found = true;
             break;
         }
     }
-    Check(brave_token_header_found, "Brave web search should send the subscription token");
+    Check(bailian_token_header_found, "Bailian web search should send the API key");
 
     const auto missing_web_query = dispatcher.Execute("web search");
     Check(!missing_web_query.success, "web search command should reject a missing query");

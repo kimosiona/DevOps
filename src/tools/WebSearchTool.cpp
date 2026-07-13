@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-#include "tools/BraveWebSearchProvider.h"
+#include "tools/BailianWebSearchProvider.h"
 #include "tools/HttpClient.h"
 #include "tools/MockWebSearchProvider.h"
 
@@ -49,16 +49,28 @@ WebSearchTool::WebSearchTool() {
         return;
     }
 
-    if (configured_provider == "brave") {
-        const std::string api_key = ReadEnvironment("BRAVE_SEARCH_API_KEY");
+    if (configured_provider == "bailian") {
+        const std::string api_key = Trim(ReadEnvironment("DASHSCOPE_API_KEY"));
+        std::string endpoint = Trim(ReadEnvironment("DASHSCOPE_WEB_SEARCH_ENDPOINT"));
+        std::string model = Trim(ReadEnvironment("DASHSCOPE_MODEL"));
 
-        provider_ =
-            std::make_shared<BraveWebSearchProvider>(api_key, std::make_shared<CurlHttpClient>(10));
+        if (endpoint.empty()) {
+            endpoint =
+                "https://dashscope.aliyuncs.com/api/v1/services/aigc/"
+                "text-generation/generation";
+        }
+
+        if (model.empty()) {
+            model = "qwen-plus";
+        }
+
+        provider_ = std::make_shared<BailianWebSearchProvider>(
+            api_key, std::make_shared<CurlHttpClient>(20), endpoint, model);
         return;
     }
 
     configuration_error_ =
-        "Unknown WEB_SEARCH_PROVIDER: " + configured_provider + ". Expected 'mock' or 'brave'.";
+        "Unknown WEB_SEARCH_PROVIDER: " + configured_provider + ". Expected 'mock' or 'bailian'.";
 }
 
 WebSearchTool::WebSearchTool(std::shared_ptr<const WebSearchProvider> provider)
