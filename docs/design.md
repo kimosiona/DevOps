@@ -189,7 +189,7 @@ data/
 
 | 模块 | 当前状态 | 后续 |
 | --- | --- | --- |
-| Skill | `file_summary`、`shell_command` | 补测试、增加更多 executor |
-| MCP | 接口/最小本地演示待实现 | 接真实 MCP Server |
-| Web | 后续阶段 | 实现后再提供 Web Skill |
+| Skill | 基础命令型 executor 已运行 | 按预留接口实现 Web Search executor |
+| MCP | stdio 工具发现、调用和权限检查已运行 | 扩展更多 MCP Server 配置 |
+| Web | Mock 搜索、结果整理和来源展示已运行 | 接入真实 HTTP Provider |
 | Permission | 已统一拦截工具风险 | 不让 Skill/MCP 绕过 |

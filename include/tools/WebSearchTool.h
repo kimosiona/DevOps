@@ -5,6 +5,11 @@
 #include <vector>
 
 namespace devops::tools {
+
+inline constexpr char kWebSearchCommand[] = "web search";
+inline constexpr char kWebSearchCommandPrefix[] = "web search ";
+inline constexpr char kWebSearchUsage[] = "Usage: web search <query>";
+
 struct WebSearchItem {
     std::string title;
     std::string url;

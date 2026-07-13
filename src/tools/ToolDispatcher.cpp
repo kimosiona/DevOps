@@ -199,7 +199,7 @@ bool TryParseMcpCallCommand(const std::string& input, std::string& tool_name,
 
 bool TryParseWebSearchCommand(const std::string& input, std::string& query) {
     const std::string trimmed = Trim(input);
-    const std::string prefix = "web search ";
+    const std::string prefix = devops::tools::kWebSearchCommandPrefix;
 
     if (trimmed.rfind(prefix, 0) != 0) {
         return false;
@@ -373,12 +373,14 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
 
     std::string web_query;
 
-    if (TryParseWebSearchCommand(input, web_query)) {
-        return ExecuteWebSearch(web_query);
+    if (Trim(input) == kWebSearchCommand) {
+        ToolResult result;
+        result.error = kWebSearchUsage;
+        return result;
     }
 
-    if (input == "mcp tools" || input == "mcp_tools") {
-        return ExecuteMcpTools();
+    if (TryParseWebSearchCommand(input, web_query)) {
+        return ExecuteWebSearch(web_query);
     }
 
     if (input == "mcp tools" || input == "mcp_tools") {

@@ -1,14 +1,15 @@
 #include "tui/TuiApp.h"
 
+#include <chrono>
 #include <iostream>
 #include <string>
-#include <chrono>
+#include <vector>
 
 #include "agent/Task.h"
 #include "permission/RiskLevel.h"
-#include "tui/Colors.h"
+#include "skills/SkillRegistry.h"
 #include "storage/HistoryStorage.h"
-#include "skills/SkillRegistry.h" 
+#include "tui/Colors.h"
 
 namespace {
 
@@ -56,58 +57,59 @@ int TuiApp::Run() {
                   << "\"" << Color::Reset << std::endl;
 
         // 执行任务
-auto start = std::chrono::steady_clock::now();   // 开始计时
-std::cout << Color::Yellow << "-> Planning..." << Color::Reset << "\n";
-task = agent_.RunTask(task);
-auto end = std::chrono::steady_clock::now();     // 结束计时
-auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+        auto start = std::chrono::steady_clock::now();  // 开始计时
+        std::cout << Color::Yellow << "-> Planning..." << Color::Reset << "\n";
+        task = agent_.RunTask(task);
+        auto end = std::chrono::steady_clock::now();  // 结束计时
+        auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
 
-// 权限确认（如果有）
-if (task.status == agent::TaskStatus::NeedPermission) {
-    const auto& request = task.permission_request;
+        // 权限确认（如果有）
+        if (task.status == agent::TaskStatus::NeedPermission) {
+            const auto& request = task.permission_request;
 
-    std::cout << "\n"
-              << Color::BrightRed << "=== Permission Required ===" << Color::Reset << "\n";
-    std::cout << Color::Cyan << "Action:     " << Color::Reset << request.action << "\n";
-    std::cout << Color::Cyan << "Target:     " << Color::Reset << request.target << "\n";
-    std::cout << Color::Cyan << "Risk Level: " << Color::Reset;
+            std::cout << "\n"
+                      << Color::BrightRed << "=== Permission Required ===" << Color::Reset << "\n";
+            std::cout << Color::Cyan << "Action:     " << Color::Reset << request.action << "\n";
+            std::cout << Color::Cyan << "Target:     " << Color::Reset << request.target << "\n";
+            std::cout << Color::Cyan << "Risk Level: " << Color::Reset;
 
-    if (request.risk_level == permission::RiskLevel::High) {
-        std::cout << Color::BrightRed;
-    } else if (request.risk_level == permission::RiskLevel::Medium) {
-        std::cout << Color::Yellow;
-    } else {
-        std::cout << Color::Green;
-    }
-    std::cout << permission::ToString(request.risk_level) << Color::Reset << "\n";
+            if (request.risk_level == permission::RiskLevel::High) {
+                std::cout << Color::BrightRed;
+            } else if (request.risk_level == permission::RiskLevel::Medium) {
+                std::cout << Color::Yellow;
+            } else {
+                std::cout << Color::Green;
+            }
+            std::cout << permission::ToString(request.risk_level) << Color::Reset << "\n";
 
-    std::cout << Color::Cyan << "Reason:     " << Color::Reset << request.reason << "\n";
-    std::cout << Color::Yellow << "Allow this operation? [y/N]: " << Color::Reset;
+            std::cout << Color::Cyan << "Reason:     " << Color::Reset << request.reason << "\n";
+            std::cout << Color::Yellow << "Allow this operation? [y/N]: " << Color::Reset;
 
-    std::string answer;
-    if (std::getline(std::cin, answer) && IsApprovedAnswer(answer)) {
-        // 重新执行（带计时）
-        auto start2 = std::chrono::steady_clock::now();
-        task = agent_.RunTask(task, true);
-        auto end2 = std::chrono::steady_clock::now();
-        duration = std::chrono::duration_cast<std::chrono::milliseconds>(end2 - start2);
-    } else {
-        task = agent_.DenyPermission(task);
-    }
-}
+            std::string answer;
+            if (std::getline(std::cin, answer) && IsApprovedAnswer(answer)) {
+                // 重新执行（带计时）
+                auto start2 = std::chrono::steady_clock::now();
+                task = agent_.RunTask(task, true);
+                auto end2 = std::chrono::steady_clock::now();
+                duration = std::chrono::duration_cast<std::chrono::milliseconds>(end2 - start2);
+            } else {
+                task = agent_.DenyPermission(task);
+            }
+        }
 
-// 显示执行耗时
+        // 显示执行耗时
 
-std::cout << Color::Gray << " 耗时时间： " << duration.count() << "ms" << Color::Reset << "\n";
+        std::cout << Color::Gray << " 耗时时间： " << duration.count() << "ms" << Color::Reset
+                  << "\n";
 
-// 展示结果
-if (task.status == agent::TaskStatus::Failed) {
-    std::cout << Color::BrightRed << "Error: " << Color::Reset << task.error << std::endl;
-} else {
-    std::cout << Color::Cyan << "--- Output ---" << Color::Reset << "\n";
-    std::cout << task.result << std::endl;
-    std::cout << Color::Gray << "--- End ---" << Color::Reset << std::endl;
-}
+        // 展示结果
+        if (task.status == agent::TaskStatus::Failed) {
+            std::cout << Color::BrightRed << "Error: " << Color::Reset << task.error << std::endl;
+        } else {
+            std::cout << Color::Cyan << "--- Output ---" << Color::Reset << "\n";
+            std::cout << task.result << std::endl;
+            std::cout << Color::Gray << "--- End ---" << Color::Reset << std::endl;
+        }
     }
     return 0;
 }
@@ -130,11 +132,13 @@ void TuiApp::PrintWelcome() const {
     std::cout << Color::Gray << "    ───  AI Coding Agent v1.0  ───\n" << Color::Reset;
     std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
     std::cout << "\n";
-    std::cout << Color::Yellow
-              << "    read  write  edit  shell  list  pwd  skill  history  context  replay  mcp  help  exit\n"
-              << Color::Reset;
-    
-              try {
+    std::cout
+        << Color::Yellow
+        << "    read  write  edit  shell  list  pwd  web  skill  history  context  replay  mcp  "
+           "help  exit\n"
+        << Color::Reset;
+
+    try {
         storage::Storage storage;
         auto tasks = storage.LoadHistory();
         int done_count = 0;
@@ -143,15 +147,13 @@ void TuiApp::PrintWelcome() const {
                 done_count++;
             }
         }
-        std::cout << Color::Gray << "    📊 " << tasks.size() << " tasks recorded, "
-                  << done_count << " completed\n" << Color::Reset;
+        std::cout << Color::Gray << "    📊 " << tasks.size() << " tasks recorded, " << done_count
+                  << " completed\n"
+                  << Color::Reset;
     } catch (...) {
-
         // 读取失败
     }
 
-
-    
     std::cout << "\n";
 }
 
@@ -182,6 +184,8 @@ void TuiApp::PrintHelp() const {
               << "   Execute task again\n";
     std::cout << "  " << Color::Green << "pwd" << Color::Reset
               << "               Show current working directory\n";
+    std::cout << "  " << Color::Green << "web search <query>" << Color::Reset
+              << " Search the web\n";
     std::cout << "  " << Color::Green << "mcp tools" << Color::Reset
               << "         List available MCP tools\n";
     std::cout << "  " << Color::Green << "mcp servers" << Color::Reset
@@ -191,7 +195,7 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Green << "exit / quit" << Color::Reset
               << "      Quit application\n";
     std::cout << "  " << Color::Green << "list <path>" << Color::Reset
-          << "     List directory contents\n";
+              << "     List directory contents\n";
     std::cout << "\n" << Color::Gray << "Examples:" << Color::Reset << "\n";
     std::cout << "  " << Color::Gray << "read src/tools/ShellTool.cpp\n" << Color::Reset;
 
@@ -200,6 +204,7 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Gray << "history\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "replay task-1\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "web search CMake build\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp servers\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp tools\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp call list_allowed_directories\n" << Color::Reset;
@@ -208,7 +213,7 @@ void TuiApp::PrintHelp() const {
 
 void TuiApp::PrintHelp(const std::string& command) const {
     using namespace devops::tui;
-     if (command == "skill") {
+    if (command == "skill") {
         devops::skills::SkillRegistry registry;
         // 假设构造函数已经加载了 skills.json，如果没有，手动调用 LoadFromFile
 
@@ -242,12 +247,12 @@ void TuiApp::PrintHelp(const std::string& command) const {
 
         std::cout << Color::Yellow << "  Examples:" << Color::Reset << "\n";
         std::cout << "    " << Color::Gray << "skill build_project" << Color::Reset << "\n";
-        std::cout << "    " << Color::Gray << "skill file_summary README.md" << Color::Reset << "\n";
+        std::cout << "    " << Color::Gray << "skill file_summary README.md" << Color::Reset
+                  << "\n";
         std::cout << "    " << Color::Gray << "skill list" << Color::Reset << "\n";
         std::cout << "\n";
         return;
     }
-    
 
     // 定义每个命令的帮助信息
     struct HelpEntry {
@@ -259,8 +264,7 @@ void TuiApp::PrintHelp(const std::string& command) const {
     };
 
     std::vector<HelpEntry> help_map = {
-        {
-         "skill",
+        {"skill",
          "skill <name> [arguments]",
          "Execute a registered skill. Use 'skill list' to see all available skills.",
          {"skill build_project", "skill file_summary README.md", "skill list"},
@@ -300,6 +304,11 @@ void TuiApp::PrintHelp(const std::string& command) const {
          "Re-executes a previous task with the same input.",
          {"rerun task-1"},
          {}},
+        {"web",
+         "web search <query>",
+         "Searches for relevant sources. The current provider is an offline mock catalog.",
+         {"web search CMake build", "web search MCP stdio transport"},
+         {"web search"}},
         {"mcp",
          "mcp servers | mcp tools | mcp call <tool> [args]",
          "Lists MCP servers, lists discoverable tools, or calls one MCP tool.",
