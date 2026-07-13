@@ -129,6 +129,22 @@ skill <name> [arguments]
 - 得到内部命令后返回 ToolDispatcher 继续执行
 ```
 
+### Web Search Skill 预留接口
+
+`include/skills/WebSearchSkillExecutor.h` 定义 `WebSearchSkillExecutor`。后续 Skill
+负责人实现时必须遵守以下契约：
+
+```text
+executor key: builtin:web_search
+input:         skill web_search <query>
+internal cmd:  web search <query>
+empty input:   返回 Usage 错误
+execution:     内部命令交回 ToolDispatcher，不直接访问网络
+```
+
+底层 Web Search 的稳定命令接口是 `web search <query>`。当前实现使用 Mock Provider，
+后续替换成 HTTP Provider 时不改变 Skill 命令。
+
 ## Context
 
 ```text

@@ -29,22 +29,23 @@
 
 ## M5: Skill System
 
-- 从配置文件加载 skill。
-- 注册 skill 名称、描述、参数和执行器。
-- 记录 skill 调用结果。
+- [x] 从配置文件加载 skill。
+- [x] 注册 skill 名称、描述、参数和执行器。
+- [x] 记录 skill 调用结果。
+- [ ] 实现并注册 Web Search Skill executor。
 
 ## M6: Web and MCP Integration
 
-- 支持 HTTP 请求。
-- 支持 Web 搜索结果整理。
-- 接入 MCP 服务并调用工具。
+- [ ] 支持真实 HTTP 请求。
+- [x] 支持 Mock Web 搜索结果整理和来源展示。
+- [x] 接入 MCP 服务并调用工具。
 
 ## M7: Logs and Replay
 
 - [x] 记录每次任务的输入、状态变化、结果和错误。
-- [ ] 记录结构化的工具名称、参数和执行时长。
+- [x] 记录结构化的工具名称、参数和执行时长。
 - [x] 支持按历史记录查看任务结果和执行步骤。
-- [ ] 支持重新执行历史任务。
+- [x] 支持重新执行历史任务。
 
 ## M8: CI/CD and Quality
 

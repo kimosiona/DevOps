@@ -11,6 +11,7 @@
 #include "permission/PermissionManager.h"
 #include "permission/RiskLevel.h"
 #include "skills/SkillRegistry.h"
+#include "skills/WebSearchSkillExecutor.h"
 #include "storage/HistoryStorage.h"
 #include "storage/ReplayService.h"
 #include "tools/ToolDispatcher.h"
@@ -122,6 +123,8 @@ int main(int argc, char* argv[]) {
     fs::remove_all("shell-cd-fixture", error_code);
 
     devops::skills::SkillRegistry skill_registry;
+    Check(std::string(devops::skills::kWebSearchSkillExecutorKey) == "builtin:web_search",
+          "web search Skill interface should expose a stable executor key");
     const auto file_skill = skill_registry.Invoke("file_summary", "flow.txt");
     Check(file_skill.success, "file_summary skill should resolve");
     Check(file_skill.command == "read flow.txt",
@@ -350,12 +353,33 @@ int main(int argc, char* argv[]) {
     Check(cmake_search.results[0].title.find("CMake") != std::string::npos,
           "CMake result should be ranked first");
 
+    const auto no_match_search = web_search_tool.Search("rust cargo ownership");
+    Check(no_match_search.success, "a web search with no matches should still succeed");
+    Check(no_match_search.results.empty(), "a web search with no matches should be empty");
+
+    const auto missing_web_query = dispatcher.Execute("web search");
+    Check(!missing_web_query.success, "web search command should reject a missing query");
+    Check(missing_web_query.error == devops::tools::kWebSearchUsage,
+          "missing web search query should return usage");
+
     const auto web_command = dispatcher.Execute("web search CMake build");
     Check(web_command.success, "web search command should succeed");
     Check(web_command.output.find("Provider: mock") != std::string::npos,
           "web search output should identify mock provider");
     Check(web_command.output.find("CMake") != std::string::npos,
           "web search command should include CMake result");
+
+    const auto no_match_web_command = dispatcher.Execute("web search rust cargo ownership");
+    Check(no_match_web_command.success, "web search command with no matches should succeed");
+    Check(no_match_web_command.output.find("No matching results.") != std::string::npos,
+          "web search command should explain when no results match");
+
+    devops::agent::Agent help_agent;
+    auto help_task = help_agent.CreateTask("help");
+    help_task = help_agent.RunTask(help_task);
+    Check(help_task.status == TaskStatus::Done, "help command should complete successfully");
+    Check(help_task.result.find("web search <query>") != std::string::npos,
+          "help command should list web search");
 
     devops::agent::Agent rerun_context_agent;
     auto stale_context_task = rerun_context_agent.CreateTask("unknown-before-rerun-clear");
