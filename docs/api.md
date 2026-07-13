@@ -129,10 +129,23 @@ skill <name> [arguments]
 - 得到内部命令后返回 ToolDispatcher 继续执行
 ```
 
-### Web Search Skill 预留接口
+### Web Search Skill
 
-`include/skills/WebSearchSkillExecutor.h` 定义 `WebSearchSkillExecutor`。后续 Skill
-负责人实现时必须遵守以下契约：
+`WebSearchSkillExecutor` 已实现 Web Search 的 Skill 命令转换，并以
+`builtin:web_search` 为执行器键注册到 `SkillRegistry`。对应配置如下：
+
+```json
+{
+  "name": "web_search",
+  "description": "Search for relevant sources through the Web Search tool.",
+  "enabled": true,
+  "command": "builtin:web_search",
+  "usage": "skill web_search <query>",
+  "arguments_required": true
+}
+```
+
+执行器遵守以下接口契约：
 
 ```text
 executor key: builtin:web_search
@@ -142,8 +155,20 @@ empty input:   返回 Usage 错误
 execution:     内部命令交回 ToolDispatcher，不直接访问网络
 ```
 
-底层 Web Search 的稳定命令接口是 `web search <query>`。当前实现使用 Mock Provider，
-后续替换成 HTTP Provider 时不改变 Skill 命令。
+完整调用流程：
+
+```text
+skill web_search <query>
+-> SkillRegistry
+-> WebSearchSkillExecutor
+-> web search <query>
+-> ToolDispatcher
+-> WebSearchTool
+```
+
+`WebSearchSkillExecutor` 只负责参数校验和内部命令生成，不直接创建
+`WebSearchTool`，也不直接访问网络。底层 Web Search 当前使用 Mock Provider；后续替换为
+HTTP Provider 时，不需要改变 `skill web_search <query>` 命令。
 
 ## Context
 
