@@ -105,25 +105,27 @@ int TuiApp::Run() {
             PlanStepView plan_step;
             plan_step.title = step;
             if (task.status == agent::TaskStatus::Done) {
-                plan_step.status = ViewStepStatus::Done;
+                plan_step.status = ViewStatus::Done;
             } else if (task.status == agent::TaskStatus::Failed) {
-                plan_step.status = ViewStepStatus::Failed;
+                plan_step.status = ViewStatus::Failed;
             } else if (task.status == agent::TaskStatus::Running) {
-                plan_step.status = ViewStepStatus::Running;
+                plan_step.status = ViewStatus::Running;
             } else {
-                plan_step.status = ViewStepStatus::Pending;
+                plan_step.status = ViewStatus::Pending;
             }
-            vm.plan.push_back(plan_step);
+            vm.plan_steps.push_back(plan_step);
         }
 
         // 如果没有 steps，加一个占位
-        if (vm.plan.empty()) {
+        if (vm.plan_steps.empty()) {
             PlanStepView placeholder;
             placeholder.title = "Task executed";
-            placeholder.status = (task.status == agent::TaskStatus::Done) ? ViewStepStatus::Done
-                                 : (task.status == agent::TaskStatus::Failed) ? ViewStepStatus::Failed
-                                 : ViewStepStatus::Pending;
-            vm.plan.push_back(placeholder);
+            placeholder.status = (task.status == agent::TaskStatus::Done)
+                                     ? ViewStatus::Done
+                                 : (task.status == agent::TaskStatus::Failed)
+                                     ? ViewStatus::Failed
+                                     : ViewStatus::Pending;
+            vm.plan_steps.push_back(placeholder);
         }
 
         // 从 task.steps 提取 Tool Calls
@@ -138,7 +140,8 @@ int TuiApp::Run() {
                     call.tool_name = step.substr(start, end - start);
                 }
                 call.duration_ms = duration.count();
-                call.status = (task.status == agent::TaskStatus::Done) ? "done" : "failed";
+                call.status = (task.status == agent::TaskStatus::Done) ? ViewStatus::Done
+                                                                      : ViewStatus::Failed;
                 vm.tool_calls.push_back(call);
             }
         }
@@ -146,8 +149,6 @@ int TuiApp::Run() {
         vm.output = task.result;
         vm.error = task.error;
         vm.input = input;
-        vm.has_error = (task.status == agent::TaskStatus::Failed);
-
         // 渲染并输出
         TuiRenderer renderer;
         auto lines = renderer.Render(vm);

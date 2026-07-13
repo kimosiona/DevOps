@@ -46,7 +46,7 @@ RenderLines TuiRenderer::Render(const TuiViewModel& view_model) {
     lines.push_back(theme_.Border() + Repeat('-', width) + theme_.Reset());
 
     // Plan 面板
-    auto plan_lines = RenderPlanPanel(view_model.plan);
+    auto plan_lines = RenderPlanPanel(view_model.plan_steps);
     lines.insert(lines.end(), plan_lines.begin(), plan_lines.end());
     lines.push_back(theme_.Border() + Repeat('-', width) + theme_.Reset());
 
@@ -102,16 +102,16 @@ RenderLines TuiRenderer::RenderPlanPanel(const std::vector<PlanStepView>& plan) 
     for (const auto& step : plan) {
         std::ostringstream line;
         switch (step.status) {
-            case ViewStepStatus::Pending:
+            case ViewStatus::Pending:
                 line << theme_.Pending() << "  ○ " << theme_.Reset();
                 break;
-            case ViewStepStatus::Running:
+            case ViewStatus::Running:
                 line << theme_.Running() << "  ● " << theme_.Reset();
                 break;
-            case ViewStepStatus::Done:
+            case ViewStatus::Done:
                 line << theme_.Done() << "  ✓ " << theme_.Reset();
                 break;
-            case ViewStepStatus::Failed:
+            case ViewStatus::Failed:
                 line << theme_.Failed() << "  ✗ " << theme_.Reset();
                 break;
         }
@@ -130,12 +130,19 @@ RenderLines TuiRenderer::RenderToolCallPanel(const std::vector<ToolCallView>& to
 
     for (const auto& call : tool_calls) {
         std::ostringstream line;
-        if (call.status == "done") {
-            line << theme_.Done() << "  ✓ " << theme_.Reset();
-        } else if (call.status == "failed") {
-            line << theme_.Failed() << "  ✗ " << theme_.Reset();
-        } else {
-            line << theme_.Running() << "  ● " << theme_.Reset();
+        switch (call.status) {
+            case ViewStatus::Pending:
+                line << theme_.Pending() << "  ○ " << theme_.Reset();
+                break;
+            case ViewStatus::Running:
+                line << theme_.Running() << "  ● " << theme_.Reset();
+                break;
+            case ViewStatus::Done:
+                line << theme_.Done() << "  ✓ " << theme_.Reset();
+                break;
+            case ViewStatus::Failed:
+                line << theme_.Failed() << "  ✗ " << theme_.Reset();
+                break;
         }
         line << call.tool_name;
         if (!call.arguments.empty()) {
