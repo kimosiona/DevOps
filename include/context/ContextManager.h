@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -14,10 +15,15 @@ struct ContextMessage {
     std::string timestamp;
 };
 
+struct ContextLimits {
+    std::size_t max_tasks = 10;
+    std::size_t max_content_bytes = 50000;
+};
+
 class ContextManager {
    public:
     ContextManager();
-    explicit ContextManager(std::string context_path);
+    explicit ContextManager(std::string context_path, ContextLimits limits = {});
 
     bool AddUserInput(const std::string& input, const std::string& task_id = "");
     bool AddAgentOutput(const std::string& output, const std::string& task_id = "",
@@ -34,8 +40,10 @@ class ContextManager {
     void EnsureDataDirectory() const;
     bool AddMessage(const std::string& role, const std::string& type, const std::string& text,
                     const std::string& task_id);
+    bool TrimToLimits();
 
     std::string context_path_;
+    ContextLimits limits_;
     std::string conversation_id_ = "default";
     std::string workspace_path_;
     std::vector<ContextMessage> messages_;

@@ -10,6 +10,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #ifdef _WIN32
@@ -52,6 +54,13 @@ bool HasStringField(const nlohmann::json& object, const char* field) {
     return object.contains(field) && object[field].is_string();
 }
 
+std::string ContextTaskKey(const ContextMessage& message) {
+    if (message.task_id.empty()) {
+        return "message:" + message.id;
+    }
+    return "task:" + message.task_id;
+}
+
 bool ReplaceContextFile(const fs::path& temporary_path, const fs::path& context_path) {
 #ifdef _WIN32
     return MoveFileExW(temporary_path.c_str(), context_path.c_str(),
@@ -70,9 +79,10 @@ void RemoveTemporaryFile(const fs::path& temporary_path) {
 
 }  // namespace
 
-ContextManager::ContextManager() : ContextManager("data/context.json") {}
+ContextManager::ContextManager() : ContextManager("data/context.json", {}) {}
 
-ContextManager::ContextManager(std::string context_path) : context_path_(std::move(context_path)) {
+ContextManager::ContextManager(std::string context_path, ContextLimits limits)
+    : context_path_(std::move(context_path)), limits_(limits) {
     std::error_code error;
     workspace_path_ = fs::current_path(error).string();
     if (error) {
@@ -119,6 +129,7 @@ bool ContextManager::Load() {
     try {
         nlohmann::json document;
         file >> document;
+        file.close();
 
         if (!document.is_object()) {
             throw std::runtime_error("root value must be an object");
@@ -164,6 +175,13 @@ bool ContextManager::Load() {
         workspace_path_ = document["workspace"].get<std::string>();
         messages_ = std::move(loaded_messages);
         next_message_id_ = max_message_id + 1;
+
+        const bool trimmed = TrimToLimits();
+        if (trimmed && !Save()) {
+            last_error_ = "Context load failed: unable to persist trimmed context to " +
+                          context_path_ + ".";
+            return false;
+        }
         return true;
     } catch (const std::exception& error) {
         messages_.clear();
@@ -275,12 +293,52 @@ bool ContextManager::AddMessage(const std::string& role, const std::string& type
     message.content = text;
     message.timestamp = CurrentTimestamp();
     messages_.push_back(std::move(message));
+    TrimToLimits();
 
     if (!Save()) {
         last_error_ = "Context save failed: unable to write " + context_path_ + ".";
         return false;
     }
     return true;
+}
+
+bool ContextManager::TrimToLimits() {
+    if (messages_.empty()) {
+        return false;
+    }
+
+    std::vector<std::string> task_order;
+    std::unordered_set<std::string> seen_tasks;
+    std::unordered_map<std::string, std::size_t> task_bytes;
+    std::size_t total_bytes = 0;
+
+    for (const auto& message : messages_) {
+        const std::string task_key = ContextTaskKey(message);
+        if (seen_tasks.insert(task_key).second) {
+            task_order.push_back(task_key);
+        }
+        task_bytes[task_key] += message.content.size();
+        total_bytes += message.content.size();
+    }
+
+    const std::size_t max_tasks = std::max<std::size_t>(1, limits_.max_tasks);
+    bool trimmed = false;
+
+    while (task_order.size() > 1 &&
+           (task_order.size() > max_tasks || total_bytes > limits_.max_content_bytes)) {
+        const std::string oldest_task = task_order.front();
+        total_bytes -= task_bytes[oldest_task];
+        messages_.erase(
+            std::remove_if(messages_.begin(), messages_.end(),
+                           [&oldest_task](const ContextMessage& message) {
+                               return ContextTaskKey(message) == oldest_task;
+                           }),
+            messages_.end());
+        task_order.erase(task_order.begin());
+        trimmed = true;
+    }
+
+    return trimmed;
 }
 
 }  // namespace devops::context

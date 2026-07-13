@@ -294,6 +294,124 @@ int main(int argc, char* argv[]) {
     Check(ReadTextFile("data/context-test-corrupt.json") == corrupt_context_content,
           "loading corrupt context should preserve the original file");
 
+    devops::context::ContextLimits task_limits;
+    task_limits.max_tasks = 2;
+    task_limits.max_content_bytes = 1000;
+    devops::context::ContextManager limited_context("data/context-limited.json", task_limits);
+    Check(limited_context.GetMessages().empty(),
+          "custom context limits should keep a missing context empty");
+    Check(limited_context.AddUserInput("task one input", "task-1"),
+          "limited context should save the first task input");
+    Check(limited_context.AddAgentOutput("task one output", "task-1"),
+          "limited context should save the first task output");
+    Check(limited_context.AddUserInput("task two input", "task-2"),
+          "limited context should save the second task input");
+    Check(limited_context.AddAgentOutput("task two output", "task-2"),
+          "limited context should save the second task output");
+    Check(limited_context.AddUserInput("task three input", "task-3"),
+          "limited context should save the third task input");
+    Check(limited_context.AddAgentOutput("task three output", "task-3"),
+          "limited context should save the third task output");
+
+    const auto& task_limited_messages = limited_context.GetMessages();
+    Check(task_limited_messages.size() == 4,
+          "task limit should retain two complete user and assistant pairs");
+    Check(task_limited_messages[0].task_id == "task-2" &&
+              task_limited_messages[1].task_id == "task-2",
+          "task limit should remove every message from the oldest task");
+    Check(task_limited_messages[2].task_id == "task-3" &&
+              task_limited_messages[3].task_id == "task-3",
+          "task limit should retain the newest complete task");
+
+    devops::context::ContextLimits byte_limits;
+    byte_limits.max_tasks = 10;
+    byte_limits.max_content_bytes = 20;
+    devops::context::ContextManager byte_limited_context("data/context-byte-limited.json",
+                                                          byte_limits);
+    Check(byte_limited_context.AddUserInput("1234567890", "task-1"),
+          "byte limited context should save the first task");
+    Check(byte_limited_context.AddUserInput("abcdefghijk", "task-2"),
+          "byte limited context should save the second task");
+    Check(byte_limited_context.GetMessages().size() == 1 &&
+              byte_limited_context.GetMessages()[0].task_id == "task-2",
+          "byte limit should remove the oldest complete task");
+
+    devops::context::ContextLimits oversized_limits;
+    oversized_limits.max_tasks = 0;
+    oversized_limits.max_content_bytes = 5;
+    devops::context::ContextManager oversized_context("data/context-oversized.json",
+                                                       oversized_limits);
+    Check(oversized_context.AddUserInput("latest oversized input", "task-latest"),
+          "oversized latest task input should still be saved");
+    Check(oversized_context.AddAgentOutput("latest oversized output", "task-latest"),
+          "oversized latest task output should still be saved");
+    Check(oversized_context.GetMessages().size() == 2,
+          "all messages from the latest oversized task should remain complete");
+
+    devops::context::ContextLimits empty_task_limits;
+    empty_task_limits.max_tasks = 2;
+    empty_task_limits.max_content_bytes = 1000;
+    devops::context::ContextManager empty_task_context("data/context-empty-task.json",
+                                                        empty_task_limits);
+    Check(empty_task_context.AddUserInput("first message without task id"),
+          "context should save the first message without a task id");
+    Check(empty_task_context.AddAgentOutput("second message without task id"),
+          "context should save the second message without a task id");
+    Check(empty_task_context.AddUserInput("third message without task id"),
+          "context should save the third message without a task id");
+    Check(empty_task_context.GetMessages().size() == 2 &&
+              empty_task_context.GetMessages()[0].id == "message-2",
+          "messages without task ids should use independent retention groups");
+
+    {
+        nlohmann::json loaded_limit_document;
+        loaded_limit_document["version"] = 1;
+        loaded_limit_document["conversation_id"] = "default";
+        loaded_limit_document["workspace"] = ".";
+        loaded_limit_document["messages"] = nlohmann::json::array({
+            {{"id", "message-1"},
+             {"task_id", "task-1"},
+             {"role", "user"},
+             {"type", "text"},
+             {"content", "oldest"},
+             {"timestamp", "2026-07-13T10:00:00"}},
+            {{"id", "message-2"},
+             {"task_id", "task-2"},
+             {"role", "user"},
+             {"type", "text"},
+             {"content", "middle"},
+             {"timestamp", "2026-07-13T10:01:00"}},
+            {{"id", "message-3"},
+             {"task_id", "task-3"},
+             {"role", "user"},
+             {"type", "text"},
+             {"content", "newest"},
+             {"timestamp", "2026-07-13T10:02:00"}},
+        });
+        std::ofstream loaded_limit_file("data/context-load-limited.json");
+        loaded_limit_file << loaded_limit_document.dump(2) << '\n';
+    }
+
+    devops::context::ContextManager load_limited_context("data/context-load-limited.json",
+                                                          task_limits);
+    Check(load_limited_context.GetLastError().empty(),
+          "loading and persisting trimmed context should succeed");
+    Check(load_limited_context.GetMessages().size() == 2,
+          "loading oversized context should apply task limits");
+    Check(load_limited_context.GetMessages()[0].task_id == "task-2",
+          "loading oversized context should remove the oldest task");
+
+    const auto persisted_limited_document =
+        nlohmann::json::parse(ReadTextFile("data/context-load-limited.json"));
+    Check(persisted_limited_document["messages"].size() == 2,
+          "loading oversized context should safely persist the trimmed messages");
+    Check(!fs::exists("data/context-load-limited.json.tmp"),
+          "loading and trimming context should not leave a temporary file");
+    Check(load_limited_context.AddUserInput("next", "task-4"),
+          "trimmed loaded context should accept a new message");
+    Check(load_limited_context.GetMessages().back().id == "message-4",
+          "trimmed loaded context should continue the historical message id sequence");
+
     fs::create_directory("data/context-save-failure.json", error_code);
     devops::context::ContextManager failed_context("data/context-save-failure.json");
     Check(!failed_context.AddUserInput("message that cannot be saved", "task-failure"),
@@ -317,6 +435,7 @@ int main(int argc, char* argv[]) {
     Check(context_warning_count == 2,
           "agent should record user and agent context save failures as warnings");
     fs::remove_all("data/context.json", error_code);
+    fs::remove("data/history.json", error_code);
 
     const auto empty_history = dispatcher.Execute("history");
     Check(empty_history.success, "empty history should be a successful command");
@@ -627,6 +746,11 @@ int main(int argc, char* argv[]) {
     fs::remove("mcp-failing-config.json", error_code);
     fs::remove("data/context-test.json", error_code);
     fs::remove("data/context-test-corrupt.json", error_code);
+    fs::remove("data/context-limited.json", error_code);
+    fs::remove("data/context-byte-limited.json", error_code);
+    fs::remove("data/context-oversized.json", error_code);
+    fs::remove("data/context-empty-task.json", error_code);
+    fs::remove("data/context-load-limited.json", error_code);
     fs::remove_all("data", error_code);
     fs::remove("logs/execution.log", error_code);
 
