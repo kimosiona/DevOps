@@ -39,6 +39,7 @@ add_library(devops_core
     src/tools/HttpClient.cpp
     src/tools/MockWebSearchProvider.cpp
     src/tools/BraveWebSearchProvider.cpp
+    src/tui/TuiRenderer.cpp
 )
 
 target_include_directories(devops_core PUBLIC include)

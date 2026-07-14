@@ -4,12 +4,15 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <filesystem>
 
 #include "agent/Task.h"
 #include "permission/RiskLevel.h"
 #include "skills/SkillRegistry.h"
 #include "storage/HistoryStorage.h"
 #include "tui/Colors.h"
+#include "tui/TuiRenderer.h"  
+#include "tui/TuiViewModel.h"
 
 namespace {
 
@@ -22,7 +25,7 @@ bool IsApprovedAnswer(const std::string& answer) {
 namespace devops::tui {
 int TuiApp::Run() {
     (void)Color::EnableVirtualTerminalColors();
-    PrintWelcome();
+    PrintWelcome();  // ← 保留原来的欢迎界面
 
     std::string input;
 
@@ -50,20 +53,13 @@ int TuiApp::Run() {
             continue;
         }
 
-        auto task = agent_.CreateTask(input);
-
-        std::cout << Color::Gray << "\n[" << task.id << "] "
-                  << "status = " << agent::ToString(task.status) << ", input = \"" << task.input
-                  << "\"" << Color::Reset << std::endl;
-
         // 执行任务
-        auto start = std::chrono::steady_clock::now();  // 开始计时
-        std::cout << Color::Yellow << "-> Planning..." << Color::Reset << "\n";
+        auto task = agent_.CreateTask(input);
+        auto start = std::chrono::steady_clock::now();
         task = agent_.RunTask(task);
-        auto end = std::chrono::steady_clock::now();  // 结束计时
+        auto end = std::chrono::steady_clock::now();
         auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
 
-        // 权限确认（如果有）
         if (task.status == agent::TaskStatus::NeedPermission) {
             const auto& request = task.permission_request;
 
@@ -87,7 +83,6 @@ int TuiApp::Run() {
 
             std::string answer;
             if (std::getline(std::cin, answer) && IsApprovedAnswer(answer)) {
-                // 重新执行（带计时）
                 auto start2 = std::chrono::steady_clock::now();
                 task = agent_.RunTask(task, true);
                 auto end2 = std::chrono::steady_clock::now();
@@ -97,18 +92,76 @@ int TuiApp::Run() {
             }
         }
 
-        // 显示执行耗时
+        TuiViewModel vm;
+        vm.project.name = "AI Agent";
+        vm.project.path = std::filesystem::current_path().string();
 
-        std::cout << Color::Gray << " 耗时时间： " << duration.count() << "ms" << Color::Reset
-                  << "\n";
+        // 从 Task 构建 Plan 步骤
+        for (const auto& step : task.steps) {
+            PlanStepView plan_step;
+            plan_step.title = step;
+            if (task.status == agent::TaskStatus::Done) {
+                plan_step.status = ViewStatus::Done;
+            } else if (task.status == agent::TaskStatus::Failed) {
+                plan_step.status = ViewStatus::Failed;
+            } else if (task.status == agent::TaskStatus::Running) {
+                plan_step.status = ViewStatus::Running;
+            } else {
+                plan_step.status = ViewStatus::Pending;
+            }
+            vm.plan_steps.push_back(plan_step);
+        }
 
-        // 展示结果
-        if (task.status == agent::TaskStatus::Failed) {
-            std::cout << Color::BrightRed << "Error: " << Color::Reset << task.error << std::endl;
-        } else {
-            std::cout << Color::Cyan << "--- Output ---" << Color::Reset << "\n";
-            std::cout << task.result << std::endl;
-            std::cout << Color::Gray << "--- End ---" << Color::Reset << std::endl;
+        if (vm.plan_steps.empty()) {
+            PlanStepView placeholder;
+            placeholder.title = "Task executed";
+            placeholder.status = (task.status == agent::TaskStatus::Done) ? ViewStatus::Done
+                                 : (task.status == agent::TaskStatus::Failed) ? ViewStatus::Failed
+                                 : ViewStatus::Pending;
+            vm.plan_steps.push_back(placeholder);
+        }
+
+        // 从 task.steps 提取 Tool Calls
+        for (const auto& step : task.steps) {
+            if (step.find("Tool executed:") != std::string::npos) {
+                ToolCallView call;
+                size_t start = step.find("Tool executed:") + 14;
+                size_t end = step.find(" (", start);
+                if (end == std::string::npos) {
+                    call.tool_name = step.substr(start);
+                } else {
+                    call.tool_name = step.substr(start, end - start);
+                }
+                long long tool_duration = 0;
+                size_t dur_start = step.find("duration_ms=");
+                if (dur_start != std::string::npos) {
+                    dur_start += 12;
+                    size_t dur_end = step.find(")", dur_start);
+                    if (dur_end != std::string::npos) {
+                        try {
+                            tool_duration = std::stoll(step.substr(dur_start, dur_end - dur_start));
+                        } catch (...) {
+                            tool_duration = 0;
+                        }
+                    }
+                }
+                call.duration_ms = tool_duration;
+                call.status = (task.status == agent::TaskStatus::Done) ? ViewStatus::Done
+                              : (task.status == agent::TaskStatus::Failed) ? ViewStatus::Failed
+                              : ViewStatus::Pending;
+                vm.tool_calls.push_back(call);
+            }
+        }
+
+        vm.output = task.result;
+        vm.error = task.error;
+        vm.input = input;
+        TuiRenderer renderer;
+        auto lines = renderer.Render(vm);
+
+        std::cout << "\033[2J\033[H";
+        for (const auto& line : lines) {
+            std::cout << line << "\n";
         }
     }
     return 0;
