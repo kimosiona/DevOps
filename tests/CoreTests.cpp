@@ -872,6 +872,17 @@ int main(int argc, char* argv[]) {
     permission_task = permission_agent.RunTask(permission_task);
     Check(permission_task.status == TaskStatus::NeedPermission,
           "AI file writes should wait for user permission");
+    if (!permission_agent_llm->requests.empty()) {
+        const auto has_mutation_constraint = std::any_of(
+            permission_agent_llm->requests.front().messages.begin(),
+            permission_agent_llm->requests.front().messages.end(),
+            [](const devops::llm::LlmMessage& message) {
+                return message.role == devops::llm::LlmRole::System &&
+                       message.content.find("may change local state") != std::string::npos;
+            });
+        Check(has_mutation_constraint,
+              "AI file changes should add a tool-use constraint to the model request");
+    }
     permission_task = permission_agent.RunTask(permission_task, true);
     Check(permission_task.status == TaskStatus::Done,
           "AI task should resume after the user approves its tool call");

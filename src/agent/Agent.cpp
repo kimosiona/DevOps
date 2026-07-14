@@ -1,5 +1,6 @@
 #include "agent/Agent.h"
 
+#include <cctype>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -22,6 +23,11 @@ const char kCodingAgentSystemPrompt[] =
     "you need project information or must perform a local action. Never invent tool results. "
     "After receiving tool results, continue until you can give a concise final answer. Respond "
     "in the user's language.";
+
+const char kMutationToolConstraint[] =
+    "The user's request may change local state. You must use a provided tool before claiming "
+    "that any file, command, or project state was changed. If you need more information, ask a "
+    "clarifying question instead of claiming completion.";
 
 std::string Trim(const std::string& text) {
     const auto start = text.find_first_not_of(" \t\n\r");
@@ -81,6 +87,60 @@ std::string BuildRerunOutput(const devops::agent::Task& source_task, const std::
            output;
 }
 
+std::string ToLowerAscii(std::string text) {
+    for (char& character : text) {
+        const unsigned char value = static_cast<unsigned char>(character);
+        if (value < 128) {
+            character = static_cast<char>(std::tolower(value));
+        }
+    }
+    return text;
+}
+
+bool StartsWithAny(const std::string& text, const std::vector<std::string>& prefixes) {
+    for (const auto& prefix : prefixes) {
+        if (text.rfind(prefix, 0) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ContainsAny(const std::string& text, const std::vector<std::string>& values) {
+    for (const auto& value : values) {
+        if (text.find(value) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool HasMutationIntent(const std::string& input) {
+    const std::string trimmed = Trim(input);
+    static const std::vector<std::string> chinese_verbs = {
+        "创建", "新建", "写入", "覆盖", "覆写", "修改", "编辑", "删除", "移除", "重命名",
+    };
+    static const std::vector<std::string> english_verbs = {
+        "create ", "write ", "overwrite ", "modify ", "edit ", "delete ", "remove ",
+        "rename ", "replace ",
+    };
+
+    if (StartsWithAny(trimmed, chinese_verbs)) {
+        return true;
+    }
+    if ((trimmed.rfind("请", 0) == 0 || trimmed.rfind("帮我", 0) == 0 ||
+         trimmed.rfind("把", 0) == 0 || trimmed.rfind("将", 0) == 0) &&
+        ContainsAny(trimmed, chinese_verbs)) {
+        return true;
+    }
+
+    std::string english = ToLowerAscii(trimmed);
+    if (english.rfind("please ", 0) == 0) {
+        english = english.substr(7);
+    }
+    return StartsWithAny(english, english_verbs);
+}
+
 bool IsDirectCommand(const std::string& input) {
     const std::string trimmed = Trim(input);
     if (trimmed == "history" || trimmed == "history clear" || trimmed == "diff" ||
@@ -128,6 +188,10 @@ devops::llm::LlmRequest BuildLlmRequest(
     const devops::agent::Task& task) {
     devops::llm::LlmRequest request;
     request.messages.push_back({devops::llm::LlmRole::System, kCodingAgentSystemPrompt, "", ""});
+    if (HasMutationIntent(task.input)) {
+        request.messages.push_back(
+            {devops::llm::LlmRole::System, kMutationToolConstraint, "", ""});
+    }
 
     bool contains_current_task_input = false;
     for (const auto& context_message : context_messages) {
