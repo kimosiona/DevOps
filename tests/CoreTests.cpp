@@ -1,8 +1,10 @@
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -204,35 +206,236 @@ int main(int argc, char* argv[]) {
 
     Check(!unknown_skill.success, "unknown skill should fail");
 
-    devops::context::ContextManager context_manager("data/context-test.txt");
-    Check(context_manager.GetMessages().empty(), "missing context file should load as empty");
-    context_manager.AddUserInput("read README.md");
-    context_manager.AddAgentOutput("FileReadTool read: README.md");
-    context_manager.AddUserInput("shell pwd");
-    context_manager.AddAgentOutput("C:/Users/chuib/Desktop/gittest/DevOps");
+    {
+        std::ofstream legacy_context("data/context.txt");
+        legacy_context << "User: legacy context should be ignored\n";
+    }
+    devops::context::ContextManager ignored_legacy_context;
+    Check(ignored_legacy_context.GetContextPath() == "data/context.json",
+          "default context persistence should use data/context.json");
+    Check(ignored_legacy_context.GetMessages().empty(),
+          "legacy context.txt content should not be migrated automatically");
+    fs::remove("data/context.txt", error_code);
 
-    devops::context::ContextManager loaded_context("data/context-test.txt");
+    devops::context::ContextManager context_manager("data/context-test.json");
+    Check(context_manager.GetMessages().empty(), "missing context file should load as empty");
+    Check(context_manager.AddUserInput("read README.md", "task-1"),
+          "context should report a successful user message save");
+    Check(context_manager.AddAgentOutput("FileReadTool read: README.md", "task-1",
+                                         "tool_result"),
+          "context should report a successful agent message save");
+    Check(context_manager.AddUserInput("shell pwd", "task-2"),
+          "context should save a second user message");
+    Check(context_manager.AddAgentOutput("C:/Users/chuib/Desktop/gittest/DevOps", "task-2",
+                                         "text"),
+          "context should save a second agent message");
+    Check(!fs::exists("data/context-test.json.tmp"),
+          "successful context saves should not leave a temporary file");
+
+    const auto context_document =
+        nlohmann::json::parse(ReadTextFile("data/context-test.json"));
+    Check(context_document.value("version", 0) == 1,
+          "context JSON should include schema version 1");
+    Check(context_document.value("conversation_id", std::string()) == "default",
+          "context JSON should include the default conversation id");
+    Check(!context_document.value("workspace", std::string()).empty(),
+          "context JSON should include the workspace path");
+    Check(context_document.contains("messages") && context_document["messages"].is_array(),
+          "context JSON should include a messages array");
+    Check(context_document["messages"].size() == 4,
+          "context JSON should persist every structured message");
+    Check(context_document["messages"][0].value("id", std::string()) == "message-1",
+          "context messages should receive stable sequential ids");
+    Check(context_document["messages"][0].value("task_id", std::string()) == "task-1",
+          "context messages should record the owning task id");
+    Check(context_document["messages"][0].value("role", std::string()) == "user",
+          "user input should use the user role");
+    Check(context_document["messages"][0].value("type", std::string()) == "text",
+          "user input should use the text message type");
+    Check(context_document["messages"][1].value("role", std::string()) == "assistant",
+          "agent output should use the assistant role");
+    Check(context_document["messages"][1].value("type", std::string()) == "tool_result",
+          "tool output should keep its structured message type");
+    Check(!context_document["messages"][0].value("timestamp", std::string()).empty(),
+          "context messages should include a timestamp");
+
+    devops::context::ContextManager loaded_context("data/context-test.json");
     const auto loaded_messages = loaded_context.GetMessages();
     Check(loaded_messages.size() == 4, "context should reload multiple saved messages");
-    Check(loaded_messages[0] == "User: read README.md",
+    Check(loaded_messages[0].content == "read README.md",
           "reloaded context should include user message");
-    Check(loaded_messages[1] == "Agent: FileReadTool read: README.md",
+    Check(loaded_messages[0].task_id == "task-1",
+          "reloaded context should preserve the first task id");
+    Check(loaded_messages[1].content == "FileReadTool read: README.md",
           "reloaded context should include agent message");
-    Check(loaded_messages[2] == "User: shell pwd",
+    Check(loaded_messages[1].type == "tool_result",
+          "reloaded context should preserve the tool result type");
+    Check(loaded_messages[2].content == "shell pwd",
           "reloaded context should include second user message");
-    Check(loaded_messages[3] == "Agent: C:/Users/chuib/Desktop/gittest/DevOps",
+    Check(loaded_messages[3].content == "C:/Users/chuib/Desktop/gittest/DevOps",
           "reloaded context should include second agent message");
     Check(loaded_context.Clear(), "context clear should succeed");
-    Check(devops::context::ContextManager("data/context-test.txt").GetMessages().empty(),
+    Check(devops::context::ContextManager("data/context-test.json").GetMessages().empty(),
           "cleared context should reload as empty");
+    const auto cleared_context_document =
+        nlohmann::json::parse(ReadTextFile("data/context-test.json"));
+    Check(cleared_context_document["messages"].empty(),
+          "context clear should persist an empty messages array");
 
     {
-        std::ofstream corrupt_context("data/context-test-corrupt.txt");
-        corrupt_context << "this line has no role prefix\n";
+        std::ofstream corrupt_context("data/context-test-corrupt.json");
+        corrupt_context << "{ this is not valid JSON";
     }
-    devops::context::ContextManager corrupt_context("data/context-test-corrupt.txt");
+    const std::string corrupt_context_content =
+        ReadTextFile("data/context-test-corrupt.json");
+    devops::context::ContextManager corrupt_context("data/context-test-corrupt.json");
     Check(corrupt_context.GetMessages().empty(), "corrupt context should fall back to empty");
     Check(!corrupt_context.GetLastError().empty(), "corrupt context should report an error");
+    Check(ReadTextFile("data/context-test-corrupt.json") == corrupt_context_content,
+          "loading corrupt context should preserve the original file");
+
+    devops::context::ContextLimits task_limits;
+    task_limits.max_tasks = 2;
+    task_limits.max_content_bytes = 1000;
+    devops::context::ContextManager limited_context("data/context-limited.json", task_limits);
+    Check(limited_context.GetMessages().empty(),
+          "custom context limits should keep a missing context empty");
+    Check(limited_context.AddUserInput("task one input", "task-1"),
+          "limited context should save the first task input");
+    Check(limited_context.AddAgentOutput("task one output", "task-1"),
+          "limited context should save the first task output");
+    Check(limited_context.AddUserInput("task two input", "task-2"),
+          "limited context should save the second task input");
+    Check(limited_context.AddAgentOutput("task two output", "task-2"),
+          "limited context should save the second task output");
+    Check(limited_context.AddUserInput("task three input", "task-3"),
+          "limited context should save the third task input");
+    Check(limited_context.AddAgentOutput("task three output", "task-3"),
+          "limited context should save the third task output");
+
+    const auto& task_limited_messages = limited_context.GetMessages();
+    Check(task_limited_messages.size() == 4,
+          "task limit should retain two complete user and assistant pairs");
+    Check(task_limited_messages[0].task_id == "task-2" &&
+              task_limited_messages[1].task_id == "task-2",
+          "task limit should remove every message from the oldest task");
+    Check(task_limited_messages[2].task_id == "task-3" &&
+              task_limited_messages[3].task_id == "task-3",
+          "task limit should retain the newest complete task");
+
+    devops::context::ContextLimits byte_limits;
+    byte_limits.max_tasks = 10;
+    byte_limits.max_content_bytes = 20;
+    devops::context::ContextManager byte_limited_context("data/context-byte-limited.json",
+                                                          byte_limits);
+    Check(byte_limited_context.AddUserInput("1234567890", "task-1"),
+          "byte limited context should save the first task");
+    Check(byte_limited_context.AddUserInput("abcdefghijk", "task-2"),
+          "byte limited context should save the second task");
+    Check(byte_limited_context.GetMessages().size() == 1 &&
+              byte_limited_context.GetMessages()[0].task_id == "task-2",
+          "byte limit should remove the oldest complete task");
+
+    devops::context::ContextLimits oversized_limits;
+    oversized_limits.max_tasks = 0;
+    oversized_limits.max_content_bytes = 5;
+    devops::context::ContextManager oversized_context("data/context-oversized.json",
+                                                       oversized_limits);
+    Check(oversized_context.AddUserInput("latest oversized input", "task-latest"),
+          "oversized latest task input should still be saved");
+    Check(oversized_context.AddAgentOutput("latest oversized output", "task-latest"),
+          "oversized latest task output should still be saved");
+    Check(oversized_context.GetMessages().size() == 2,
+          "all messages from the latest oversized task should remain complete");
+
+    devops::context::ContextLimits empty_task_limits;
+    empty_task_limits.max_tasks = 2;
+    empty_task_limits.max_content_bytes = 1000;
+    devops::context::ContextManager empty_task_context("data/context-empty-task.json",
+                                                        empty_task_limits);
+    Check(empty_task_context.AddUserInput("first message without task id"),
+          "context should save the first message without a task id");
+    Check(empty_task_context.AddAgentOutput("second message without task id"),
+          "context should save the second message without a task id");
+    Check(empty_task_context.AddUserInput("third message without task id"),
+          "context should save the third message without a task id");
+    Check(empty_task_context.GetMessages().size() == 2 &&
+              empty_task_context.GetMessages()[0].id == "message-2",
+          "messages without task ids should use independent retention groups");
+
+    {
+        nlohmann::json loaded_limit_document;
+        loaded_limit_document["version"] = 1;
+        loaded_limit_document["conversation_id"] = "default";
+        loaded_limit_document["workspace"] = ".";
+        loaded_limit_document["messages"] = nlohmann::json::array({
+            {{"id", "message-1"},
+             {"task_id", "task-1"},
+             {"role", "user"},
+             {"type", "text"},
+             {"content", "oldest"},
+             {"timestamp", "2026-07-13T10:00:00"}},
+            {{"id", "message-2"},
+             {"task_id", "task-2"},
+             {"role", "user"},
+             {"type", "text"},
+             {"content", "middle"},
+             {"timestamp", "2026-07-13T10:01:00"}},
+            {{"id", "message-3"},
+             {"task_id", "task-3"},
+             {"role", "user"},
+             {"type", "text"},
+             {"content", "newest"},
+             {"timestamp", "2026-07-13T10:02:00"}},
+        });
+        std::ofstream loaded_limit_file("data/context-load-limited.json");
+        loaded_limit_file << loaded_limit_document.dump(2) << '\n';
+    }
+
+    devops::context::ContextManager load_limited_context("data/context-load-limited.json",
+                                                          task_limits);
+    Check(load_limited_context.GetLastError().empty(),
+          "loading and persisting trimmed context should succeed");
+    Check(load_limited_context.GetMessages().size() == 2,
+          "loading oversized context should apply task limits");
+    Check(load_limited_context.GetMessages()[0].task_id == "task-2",
+          "loading oversized context should remove the oldest task");
+
+    const auto persisted_limited_document =
+        nlohmann::json::parse(ReadTextFile("data/context-load-limited.json"));
+    Check(persisted_limited_document["messages"].size() == 2,
+          "loading oversized context should safely persist the trimmed messages");
+    Check(!fs::exists("data/context-load-limited.json.tmp"),
+          "loading and trimming context should not leave a temporary file");
+    Check(load_limited_context.AddUserInput("next", "task-4"),
+          "trimmed loaded context should accept a new message");
+    Check(load_limited_context.GetMessages().back().id == "message-4",
+          "trimmed loaded context should continue the historical message id sequence");
+
+    fs::create_directory("data/context-save-failure.json", error_code);
+    devops::context::ContextManager failed_context("data/context-save-failure.json");
+    Check(!failed_context.AddUserInput("message that cannot be saved", "task-failure"),
+          "context should report a failed user message save");
+    Check(!failed_context.GetLastError().empty(),
+          "failed context save should expose an error message");
+    Check(!fs::exists("data/context-save-failure.json.tmp"),
+          "failed context save should clean up its temporary file");
+    fs::remove_all("data/context-save-failure.json", error_code);
+
+    fs::remove("data/context.json", error_code);
+    fs::create_directory("data/context.json", error_code);
+    devops::agent::Agent context_warning_agent;
+    auto context_warning_task = context_warning_agent.CreateTask("help");
+    context_warning_task = context_warning_agent.RunTask(context_warning_task);
+    const int context_warning_count = static_cast<int>(std::count_if(
+        context_warning_task.steps.begin(), context_warning_task.steps.end(),
+        [](const std::string& step) { return step.rfind("Context warning: ", 0) == 0; }));
+    Check(context_warning_task.status == TaskStatus::Done,
+          "context save failure should not fail a successful task");
+    Check(context_warning_count == 2,
+          "agent should record user and agent context save failures as warnings");
+    fs::remove_all("data/context.json", error_code);
+    fs::remove("data/history.json", error_code);
 
     const auto empty_history = dispatcher.Execute("history");
     Check(empty_history.success, "empty history should be a successful command");
@@ -356,6 +559,17 @@ int main(int argc, char* argv[]) {
           "execution log should record tool parameters");
     Check(execution_log.find("duration_ms=") != std::string::npos,
           "execution log should record execution duration");
+
+    const auto agent_context_messages =
+        devops::context::ContextManager("data/context.json").GetMessages();
+    Check(agent_context_messages.size() == 2,
+          "agent execution should persist one user and one assistant message");
+    Check(agent_context_messages[0].task_id == logged_task.id,
+          "agent user context should reference the current task");
+    Check(agent_context_messages[1].task_id == logged_task.id,
+          "agent output context should reference the current task");
+    Check(agent_context_messages[1].type == "tool_result",
+          "successful tool execution should persist as a tool result message");
 
     const auto saved_context = dispatcher.Execute("context");
     Check(saved_context.success, "context should show saved conversation");
@@ -530,8 +744,13 @@ int main(int argc, char* argv[]) {
     fs::remove("permission-test-rules.json", error_code);
     fs::remove("mcp-fixture-config.json", error_code);
     fs::remove("mcp-failing-config.json", error_code);
-    fs::remove("data/context-test.txt", error_code);
-    fs::remove("data/context-test-corrupt.txt", error_code);
+    fs::remove("data/context-test.json", error_code);
+    fs::remove("data/context-test-corrupt.json", error_code);
+    fs::remove("data/context-limited.json", error_code);
+    fs::remove("data/context-byte-limited.json", error_code);
+    fs::remove("data/context-oversized.json", error_code);
+    fs::remove("data/context-empty-task.json", error_code);
+    fs::remove("data/context-load-limited.json", error_code);
     fs::remove_all("data", error_code);
     fs::remove("logs/execution.log", error_code);
 
