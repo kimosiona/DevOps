@@ -36,10 +36,11 @@ add_library(devops_core
     src/skills/SkillRegistry.cpp
     src/skills/WebSearchSkillExecutor.cpp
     src/tools/WebSearchTool.cpp
+    src/tui/DiffRenderer.cpp
+    src/tui/TuiRenderer.cpp
     src/tools/HttpClient.cpp
     src/tools/MockWebSearchProvider.cpp
-    src/tools/BraveWebSearchProvider.cpp
-    src/tui/TuiRenderer.cpp
+    src/tools/BailianWebSearchProvider.cpp
 )
 
 target_include_directories(devops_core PUBLIC include)
@@ -63,7 +64,7 @@ if(BUILD_TESTING)
     add_executable(mcp_test_server tests/fixtures/McpTestServer.cpp)
 
     add_executable(devops_tests tests/CoreTests.cpp)
-    target_link_libraries(devops_tests PRIVATE devops_core)
+    target_link_libraries(devops_tests PRIVATE devops_core nlohmann_json::nlohmann_json)
     add_dependencies(devops_tests mcp_test_server)
 
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-workdir")

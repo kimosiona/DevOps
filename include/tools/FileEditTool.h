@@ -9,6 +9,7 @@ struct FileEditResult {
     bool success = false;
     std::size_t replacements = 0;
     std::string error;
+    std::string diff;  // unified diff 文本（供 DiffRenderer 着色展示）
 };
 
 class FileEditTool {

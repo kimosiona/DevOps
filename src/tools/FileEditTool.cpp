@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
 
 namespace devops::tools {
@@ -51,6 +52,40 @@ FileEditResult FileEditTool::Replace(const std::string& path, const std::string&
     if (!output) {
         result.error = "Unable to write file: " + path;
         return result;
+    }
+
+    // 生成 unified diff
+    {
+        auto count_lines = [](const std::string& text) -> int {
+            if (text.empty()) return 1;
+            int count = 1;
+            for (char c : text) {
+                if (c == '\n') count++;
+            }
+            return count;
+        };
+
+        int old_lines = count_lines(old_text);
+        int new_lines = count_lines(new_text);
+
+        std::ostringstream diff;
+        diff << "--- a/" << path << "\n";
+        diff << "+++ b/" << path << "\n";
+        diff << "@@ -1," << old_lines << " +1," << new_lines << " @@\n";
+
+        std::istringstream old_stream(old_text);
+        std::string old_line;
+        while (std::getline(old_stream, old_line)) {
+            diff << "-" << old_line << "\n";
+        }
+
+        std::istringstream new_stream(new_text);
+        std::string new_line;
+        while (std::getline(new_stream, new_line)) {
+            diff << "+" << new_line << "\n";
+        }
+
+        result.diff = diff.str();
     }
 
     result.success = true;

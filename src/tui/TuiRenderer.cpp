@@ -1,9 +1,6 @@
 #include "tui/TuiRenderer.h"
-#include "tui/Colors.h"
 
-#include <iomanip>
 #include <sstream>
-#include <iostream>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -14,7 +11,7 @@
 
 namespace devops::tui {
 
-TuiRenderer::TuiRenderer() {}
+TuiRenderer::TuiRenderer(const TuiTheme& theme) : theme_(theme) {}
 
 int TuiRenderer::GetTerminalWidth() const {
 #ifdef _WIN32
@@ -32,56 +29,31 @@ int TuiRenderer::GetTerminalWidth() const {
 #endif
 }
 
-std::string TuiRenderer::GetStatusIcon(ViewStatus status) const {
-    switch (status) {
-        case ViewStatus::Pending: return "○";
-        case ViewStatus::Running: return "●";
-        case ViewStatus::Done:    return "✓";
-        case ViewStatus::Failed:  return "✗";
-    }
-    return "?";
-}
-
-std::string TuiRenderer::GetStatusColor(ViewStatus status) const {
-    switch (status) {
-        case ViewStatus::Pending: return Color::Gray;
-        case ViewStatus::Running: return Color::BrightGreen;
-        case ViewStatus::Done:    return Color::Green;
-        case ViewStatus::Failed:  return Color::BrightRed;
-    }
-    return Color::Reset;
-}
-
-RenderLines TuiRenderer::Render(const TuiViewModel& vm) {
+RenderLines TuiRenderer::Render(const TuiViewModel& view_model) {
     RenderLines lines;
+
     int width = GetTerminalWidth();
     if (width < 40) width = 40;
 
-    // 顶部分隔线
-    lines.push_back(Color::Gray + Repeat('=', width) + Color::Reset);
+    lines.push_back(theme_.Border() + Repeat('=', width) + theme_.Reset());
 
-    // Project 面板
-    auto project_lines = RenderProjectPanel(vm.project);
+    auto project_lines = RenderProjectPanel(view_model.project);
     lines.insert(lines.end(), project_lines.begin(), project_lines.end());
-    lines.push_back(Color::Gray + Repeat('-', width) + Color::Reset);
+    lines.push_back(theme_.Border() + Repeat('-', width) + theme_.Reset());
 
-    // Plan 面板
-    auto plan_lines = RenderPlanPanel(vm.plan_steps);
+    auto plan_lines = RenderPlanPanel(view_model.plan_steps);
     lines.insert(lines.end(), plan_lines.begin(), plan_lines.end());
-    lines.push_back(Color::Gray + Repeat('-', width) + Color::Reset);
+    lines.push_back(theme_.Border() + Repeat('-', width) + theme_.Reset());
 
-    // Tool Calls 面板
-    auto tool_lines = RenderToolCallPanel(vm.tool_calls);
+    auto tool_lines = RenderToolCallPanel(view_model.tool_calls);
     lines.insert(lines.end(), tool_lines.begin(), tool_lines.end());
-    lines.push_back(Color::Gray + Repeat('-', width) + Color::Reset);
+    lines.push_back(theme_.Border() + Repeat('-', width) + theme_.Reset());
 
-    // Output 面板
-    auto output_lines = RenderOutputPanel(vm.output, vm.error);
+    auto output_lines = RenderOutputPanel(view_model.output, view_model.error);
     lines.insert(lines.end(), output_lines.begin(), output_lines.end());
-    lines.push_back(Color::Gray + Repeat('-', width) + Color::Reset);
+    lines.push_back(theme_.Border() + Repeat('-', width) + theme_.Reset());
 
-    // Input 面板
-    auto input_lines = RenderInputPanel(vm.input);
+    auto input_lines = RenderInputPanel(view_model.input);
     lines.insert(lines.end(), input_lines.begin(), input_lines.end());
 
     return lines;
@@ -89,119 +61,139 @@ RenderLines TuiRenderer::Render(const TuiViewModel& vm) {
 
 RenderLines TuiRenderer::RenderProjectPanel(const ProjectView& project) const {
     RenderLines lines;
-    int width = GetTerminalWidth();
 
-    std::ostringstream line;
-    line << Color::BrightGreen << "📁 " << Color::Reset;
-    line << (project.name.empty() ? "AI Coding Agent" : project.name);
-
+    std::ostringstream info;
+    info << theme_.Title() << "📁 " << theme_.Reset();
+    info << (project.name.empty() ? "AI Agent" : project.name);
     if (!project.branch.empty()) {
-        line << "  " << Color::Gray << "[" << project.branch << "]" << Color::Reset;
+        info << "  " << theme_.Muted() << "[" << project.branch << "]" << theme_.Reset();
     }
-
     if (project.modified_files > 0) {
-        line << "  " << Color::Yellow << "✎ " << project.modified_files << " modified"
-             << Color::Reset;
+        info << "  " << theme_.Warning() << "✎ " << project.modified_files << " modified"
+             << theme_.Reset();
     }
 
-    lines.push_back(line.str());
+    if (!project.path.empty()) {
+        info << "  " << theme_.Muted() << project.path << theme_.Reset();
+    }
+
+    lines.push_back(info.str());
     return lines;
 }
 
 RenderLines TuiRenderer::RenderPlanPanel(const std::vector<PlanStepView>& plan) const {
     RenderLines lines;
     if (plan.empty()) {
-        lines.push_back(Color::Gray + "  (No plan steps)" + Color::Reset);
+        lines.push_back(theme_.Muted() + "  (No plan steps)" + theme_.Reset());
         return lines;
     }
 
     for (const auto& step : plan) {
         std::ostringstream line;
-        std::string icon = GetStatusIcon(step.status);
-        std::string color = GetStatusColor(step.status);
-        line << "  " << color << icon << " " << Color::Reset << step.title;
+        switch (step.status) {
+            case ViewStatus::Pending:
+                line << theme_.Pending() << "  ○ " << theme_.Reset();
+                break;
+            case ViewStatus::Running:
+                line << theme_.Running() << "  ● " << theme_.Reset();
+                break;
+            case ViewStatus::Done:
+                line << theme_.Done() << "  ✓ " << theme_.Reset();
+                break;
+            case ViewStatus::Failed:
+                line << theme_.Failed() << "  ✗ " << theme_.Reset();
+                break;
+        }
+        line << step.title;
         lines.push_back(line.str());
     }
     return lines;
 }
 
-RenderLines TuiRenderer::RenderToolCallPanel(const std::vector<ToolCallView>& calls) const {
+RenderLines TuiRenderer::RenderToolCallPanel(const std::vector<ToolCallView>& tool_calls) const {
     RenderLines lines;
-    if (calls.empty()) {
-        lines.push_back(Color::Gray + "  (No tool calls)" + Color::Reset);
+    if (tool_calls.empty()) {
+        lines.push_back(theme_.Muted() + "  (No tool calls)" + theme_.Reset());
         return lines;
     }
 
-    for (const auto& call : calls) {
+    for (const auto& call : tool_calls) {
         std::ostringstream line;
-        std::string icon = GetStatusIcon(call.status);
-        std::string color = GetStatusColor(call.status);
-        line << "  " << color << icon << " " << Color::Reset << call.tool_name;
-
+        switch (call.status) {
+            case ViewStatus::Pending:
+                line << theme_.Pending() << "  ○ " << theme_.Reset();
+                break;
+            case ViewStatus::Running:
+                line << theme_.Running() << "  ● " << theme_.Reset();
+                break;
+            case ViewStatus::Done:
+                line << theme_.Done() << "  ✓ " << theme_.Reset();
+                break;
+            case ViewStatus::Failed:
+                line << theme_.Failed() << "  ✗ " << theme_.Reset();
+                break;
+        }
+        line << call.tool_name;
         if (!call.arguments.empty()) {
-            line << " " << Color::Gray << "(" << call.arguments << ")" << Color::Reset;
+            line << " " << theme_.Muted() << "(" << call.arguments << ")" << theme_.Reset();
         }
-
         if (call.duration_ms > 0) {
-            line << " " << Color::Gray << "[" << call.duration_ms << "ms]" << Color::Reset;
+            line << " " << theme_.Muted() << "[" << call.duration_ms << "ms]" << theme_.Reset();
         }
-
         lines.push_back(line.str());
     }
     return lines;
 }
 
-RenderLines TuiRenderer::RenderOutputPanel(const std::string& output, const std::string& error) const {
+RenderLines TuiRenderer::RenderOutputPanel(const std::string& output,
+                                           const std::string& error) const {
     RenderLines lines;
     int width = GetTerminalWidth();
     if (width < 40) width = 40;
 
     if (!error.empty()) {
-        lines.push_back(Color::BrightRed + "Error: " + Color::Reset + error);
+        lines.push_back(theme_.Error() + "Error: " + theme_.Reset() + Truncate(error, width - 10));
     } else if (!output.empty()) {
         std::istringstream stream(output);
         std::string line;
         while (std::getline(stream, line)) {
-            lines.push_back(line);
+            lines.push_back("  " + Truncate(line, width - 4));
         }
     } else {
-        lines.push_back(Color::Gray + "  (No output)" + Color::Reset);
+        lines.push_back(theme_.Muted() + "  (No output)" + theme_.Reset());
     }
     return lines;
 }
 
 RenderLines TuiRenderer::RenderInputPanel(const std::string& input) const {
     RenderLines lines;
-    std::string prompt = Color::BrightGreen + "agent> " + Color::Reset;
-    lines.push_back(prompt + input);
+    std::string prompt = theme_.Running() + "agent> " + theme_.Reset();
+    std::string display = input.empty() ? " " : input;
+    lines.push_back(prompt + display);
     return lines;
 }
 
 RenderLines TuiRenderer::RenderDiffPanel(const std::string& diff) const {
     RenderLines lines;
     if (diff.empty()) {
-        lines.push_back(Color::Gray + "  (No diff)" + Color::Reset);
+        lines.push_back(theme_.Muted() + "  (No diff)" + theme_.Reset());
         return lines;
     }
-    // 简单显示，先不做复杂 Diff 渲染
-    lines.push_back(Color::Gray + "  (Diff rendering coming soon)" + Color::Reset);
+    std::istringstream stream(diff);
+    std::string line;
+    while (std::getline(stream, line)) {
+        lines.push_back(line);
+    }
     return lines;
 }
 
-
-
 std::string TuiRenderer::Truncate(const std::string& text, size_t max_width) const {
-    if (text.length() <= max_width) return text;
+    if (text.length() <= max_width || max_width < 4) return text;
     return text.substr(0, max_width - 3) + "...";
-}
-
-std::string TuiRenderer::PadRight(const std::string& text, size_t width) const {
-    if (text.length() >= width) return text;
-    return text + std::string(width - text.length(), ' ');
 }
 
 std::string TuiRenderer::Repeat(char ch, size_t count) const {
     return std::string(count, ch);
-}
+}  // namespace devops::tui
 
 }  // namespace devops::tui

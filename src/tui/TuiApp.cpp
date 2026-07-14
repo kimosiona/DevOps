@@ -1,18 +1,16 @@
 #include "tui/TuiApp.h"
 
-#include <chrono>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
-#include <filesystem>
 
 #include "agent/Task.h"
 #include "permission/RiskLevel.h"
 #include "skills/SkillRegistry.h"
 #include "storage/HistoryStorage.h"
 #include "tui/Colors.h"
-#include "tui/TuiRenderer.h"  
-#include "tui/TuiViewModel.h"
+#include "tui/TuiRenderer.h"
 
 namespace {
 
@@ -20,12 +18,67 @@ bool IsApprovedAnswer(const std::string& answer) {
     return answer == "y" || answer == "Y" || answer == "yes" || answer == "Yes";
 }
 
+devops::tui::ViewStatus ToViewStatus(devops::agent::TaskStatus status) {
+    switch (status) {
+        case devops::agent::TaskStatus::Running:
+            return devops::tui::ViewStatus::Running;
+        case devops::agent::TaskStatus::Done:
+            return devops::tui::ViewStatus::Done;
+        case devops::agent::TaskStatus::Failed:
+            return devops::tui::ViewStatus::Failed;
+        case devops::agent::TaskStatus::Waiting:
+        case devops::agent::TaskStatus::Planning:
+        case devops::agent::TaskStatus::NeedPermission:
+            return devops::tui::ViewStatus::Pending;
+    }
+
+    return devops::tui::ViewStatus::Pending;
+}
+
+bool ParseToolExecutionStep(const std::string& step, devops::tui::ToolCallView& call) {
+    constexpr char kPrefix[] = "Tool executed: ";
+    constexpr char kDurationMarker[] = ", duration_ms=";
+
+    if (step.rfind(kPrefix, 0) != 0) {
+        return false;
+    }
+
+    const std::size_t name_start = sizeof(kPrefix) - 1;
+    const std::size_t arguments_start = step.find(" (", name_start);
+    if (arguments_start == std::string::npos) {
+        call.tool_name = step.substr(name_start);
+        return !call.tool_name.empty();
+    }
+
+    call.tool_name = step.substr(name_start, arguments_start - name_start);
+    const std::size_t value_start = arguments_start + 2;
+    const std::size_t duration_start = step.find(kDurationMarker, value_start);
+    if (duration_start == std::string::npos) {
+        call.arguments = step.substr(value_start);
+        if (!call.arguments.empty() && call.arguments.back() == ')') {
+            call.arguments.pop_back();
+        }
+        return !call.tool_name.empty();
+    }
+
+    call.arguments = step.substr(value_start, duration_start - value_start);
+    const std::size_t number_start = duration_start + sizeof(kDurationMarker) - 1;
+    const std::size_t number_end = step.find(')', number_start);
+    try {
+        call.duration_ms = std::stoll(step.substr(number_start, number_end - number_start));
+    } catch (...) {
+        call.duration_ms = 0;
+    }
+
+    return !call.tool_name.empty();
+}
+
 }  // namespace
 
 namespace devops::tui {
 int TuiApp::Run() {
     (void)Color::EnableVirtualTerminalColors();
-    PrintWelcome();  // ← 保留原来的欢迎界面
+    PrintWelcome();
 
     std::string input;
 
@@ -53,12 +106,8 @@ int TuiApp::Run() {
             continue;
         }
 
-        // 执行任务
         auto task = agent_.CreateTask(input);
-        auto start = std::chrono::steady_clock::now();
         task = agent_.RunTask(task);
-        auto end = std::chrono::steady_clock::now();
-        auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
 
         if (task.status == agent::TaskStatus::NeedPermission) {
             const auto& request = task.permission_request;
@@ -83,10 +132,7 @@ int TuiApp::Run() {
 
             std::string answer;
             if (std::getline(std::cin, answer) && IsApprovedAnswer(answer)) {
-                auto start2 = std::chrono::steady_clock::now();
                 task = agent_.RunTask(task, true);
-                auto end2 = std::chrono::steady_clock::now();
-                duration = std::chrono::duration_cast<std::chrono::milliseconds>(end2 - start2);
             } else {
                 task = agent_.DenyPermission(task);
             }
@@ -96,59 +142,24 @@ int TuiApp::Run() {
         vm.project.name = "AI Agent";
         vm.project.path = std::filesystem::current_path().string();
 
-        // 从 Task 构建 Plan 步骤
         for (const auto& step : task.steps) {
             PlanStepView plan_step;
             plan_step.title = step;
-            if (task.status == agent::TaskStatus::Done) {
-                plan_step.status = ViewStatus::Done;
-            } else if (task.status == agent::TaskStatus::Failed) {
-                plan_step.status = ViewStatus::Failed;
-            } else if (task.status == agent::TaskStatus::Running) {
-                plan_step.status = ViewStatus::Running;
-            } else {
-                plan_step.status = ViewStatus::Pending;
-            }
+            plan_step.status = ToViewStatus(task.status);
             vm.plan_steps.push_back(plan_step);
         }
 
         if (vm.plan_steps.empty()) {
             PlanStepView placeholder;
             placeholder.title = "Task executed";
-            placeholder.status = (task.status == agent::TaskStatus::Done) ? ViewStatus::Done
-                                 : (task.status == agent::TaskStatus::Failed) ? ViewStatus::Failed
-                                 : ViewStatus::Pending;
+            placeholder.status = ToViewStatus(task.status);
             vm.plan_steps.push_back(placeholder);
         }
 
-        // 从 task.steps 提取 Tool Calls
         for (const auto& step : task.steps) {
-            if (step.find("Tool executed:") != std::string::npos) {
-                ToolCallView call;
-                size_t start = step.find("Tool executed:") + 14;
-                size_t end = step.find(" (", start);
-                if (end == std::string::npos) {
-                    call.tool_name = step.substr(start);
-                } else {
-                    call.tool_name = step.substr(start, end - start);
-                }
-                long long tool_duration = 0;
-                size_t dur_start = step.find("duration_ms=");
-                if (dur_start != std::string::npos) {
-                    dur_start += 12;
-                    size_t dur_end = step.find(")", dur_start);
-                    if (dur_end != std::string::npos) {
-                        try {
-                            tool_duration = std::stoll(step.substr(dur_start, dur_end - dur_start));
-                        } catch (...) {
-                            tool_duration = 0;
-                        }
-                    }
-                }
-                call.duration_ms = tool_duration;
-                call.status = (task.status == agent::TaskStatus::Done) ? ViewStatus::Done
-                              : (task.status == agent::TaskStatus::Failed) ? ViewStatus::Failed
-                              : ViewStatus::Pending;
+            ToolCallView call;
+            if (ParseToolExecutionStep(step, call)) {
+                call.status = ToViewStatus(task.status);
                 vm.tool_calls.push_back(call);
             }
         }

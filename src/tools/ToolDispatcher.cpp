@@ -17,6 +17,7 @@
 #include "tools/ShellTool.h"
 #include "tools/ToolResult.h"
 #include "tools/WebSearchTool.h"
+#include "tui/DiffRenderer.h"
 namespace {
 
 std::string Trim(const std::string& text) {
@@ -105,6 +106,18 @@ bool TryParseShellCommand(const std::string& input, std::string& command) {
     }
 
     return false;
+}
+
+bool TryParseDiffCommand(const std::string& input, std::string& path) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "diff ";
+
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    path = Trim(trimmed.substr(prefix.size()));
+    return !path.empty();
 }
 
 bool TryParseChangeDirectoryCommand(const std::string& command, std::string& directory) {
@@ -335,6 +348,10 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecuteHistory();
     }
 
+    if (input == "diff") {
+        return ExecuteDiff();
+    }
+
     if (input == "pwd") {
         return ExecutePwd();
     }
@@ -438,6 +455,11 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         return ExecuteHistoryDetail(task_id);
     }
 
+    std::string diff_path;
+    if (TryParseDiffCommand(input, diff_path)) {
+        return ExecuteDiff(diff_path);
+    }
+
     if (TryParseReplayCommand(input, task_id)) {
         return ExecuteReplay(task_id);
     }
@@ -507,6 +529,10 @@ ToolResult ToolDispatcher::ExecuteWrite(const std::string& path, const std::stri
     result.success = write_result.success;
     if (write_result.success) {
         result.output = "FileWriteTool wrote: " + path;
+        if (!write_result.diff.empty()) {
+            diffs_[path] = write_result.diff;
+            last_diff_file_ = path;
+        }
     } else {
         result.error = "FileWriteTool failed: " + write_result.error;
     }
@@ -531,6 +557,10 @@ ToolResult ToolDispatcher::ExecuteEdit(const std::string& path, const std::strin
     result.success = edit_result.success;
     if (edit_result.success) {
         result.output = "FileEditTool updated: " + path;
+        if (!edit_result.diff.empty()) {
+            diffs_[path] = edit_result.diff;
+            last_diff_file_ = path;
+        }
     } else {
         result.error = "FileEditTool failed: " + edit_result.error;
     }
@@ -719,6 +749,27 @@ ToolResult ToolDispatcher::ExecuteRerun(const std::string& task_id, bool permiss
         result.error =
             "Re-run " + task.id + " failed for input: " + task.input + "\n" + rerun_result.error;
     }
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteDiff(const std::string& path) const {
+    ToolResult result;
+
+    const std::string& target = path.empty() ? last_diff_file_ : path;
+    if (target.empty()) {
+        result.error = "No diff available. Edit or write a file first.";
+        return result;
+    }
+
+    const auto it = diffs_.find(target);
+    if (it == diffs_.end()) {
+        result.error = "No diff available for: " + target;
+        return result;
+    }
+
+    devops::tui::DiffRenderer diff_renderer;
+    result.success = true;
+    result.output = diff_renderer.Render(it->second, 80);
     return result;
 }
 

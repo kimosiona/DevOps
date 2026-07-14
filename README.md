@@ -22,6 +22,32 @@ cmake --build build
 ./build/devops_app
 ```
 
+## Web Search
+
+Mock 搜索不需要网络，适合测试：
+
+```bash
+export WEB_SEARCH_PROVIDER=mock
+```
+
+真实联网搜索推荐使用阿里云百炼：
+
+```bash
+export WEB_SEARCH_PROVIDER=bailian
+export DASHSCOPE_API_KEY="你的百炼 API Key"
+./build/devops_app
+```
+
+可选配置：
+
+```bash
+export DASHSCOPE_MODEL=qwen-plus
+export DASHSCOPE_WEB_SEARCH_ENDPOINT="https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
+```
+
+后续 AI 推理层可使用 DeepSeek API，并通过 `DEEPSEEK_API_KEY` 配置；
+联网搜索与 AI 推理使用不同的 Provider 和 Key。
+
 ## Documents
 
 - `docs/requirements.md`: 需求说明。

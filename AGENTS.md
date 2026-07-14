@@ -1,282 +1,220 @@
 # AGENTS.md
 
-This file is the project handoff note for Codex and human contributors. Read it
-before making changes in this repository.
+Read this file before changing the repository. It is the handoff note for
+human contributors and future Codex conversations.
 
 ## Project Identity
 
-This repository is a Wuhan University summer DevOps practice project named
-`AI Coding Agent`.
+This is the Wuhan University summer DevOps practice project **AI Coding
+Agent**. The product is a C++17 terminal TUI programming agent for local
+development work. Do not reinterpret it as a React, FastAPI, web CRUD, or
+generic backend project unless the user explicitly changes scope.
 
-The product direction is fixed unless the user explicitly changes it:
-
-- Build a C++17 terminal TUI application.
-- The app acts as an AI programming agent for local development tasks.
-- Do not reinterpret this project as a React, FastAPI, web backend, or generic
-  CRUD application.
-
-The project should demonstrate an agent-style workflow:
-
-1. A user enters a programming task in the TUI.
-2. `TuiApp` sends the input to `Agent`.
-3. `Agent` creates and runs a `Task`.
-4. `Agent` delegates tool commands to `ToolDispatcher`.
-5. `ToolDispatcher` asks `PermissionManager` to evaluate risky operations.
-6. Tools such as file read/write and shell execution are selected and executed.
-7. The TUI shows status, output, permission prompts, or errors.
-8. Skill commands are resolved through `SkillRegistry` and `SkillExecutor`
-   before returning to `ToolDispatcher` for normal tool execution.
-9. Later stages add web search and MCP integration.
-
-## Current Implementation Baseline
-
-The current practical baseline is:
-
-- `TuiApp` provides the interactive loop.
-- `Agent` creates tasks and parses simple commands.
-- `Task` stores task id, input, status, result, error, and steps.
-- `ContextManager` stores user and agent messages.
-- `FileReadTool` reads regular files.
-- `FileWriteTool` writes or appends file content.
-- `FileEditTool` replaces the first matching text in an existing file.
-- `ShellTool` executes shell commands with cross-platform implementations:
-  Windows uses `CreateProcessA`; macOS/Linux use POSIX process APIs.
-- `ToolDispatcher` routes `read`, `write`, `edit`, `shell`, `run`, `history`,
-  `replay`, `rerun`, `skills`, and `skill` commands.
-- `PermissionManager` evaluates file and shell risks before tool execution.
-- `Logger`, `HistoryStorage`, and `ReplayService` record and replay tasks.
-- `SkillRegistry` loads enabled Skill metadata from `config/skills.json`.
-- `SkillExecutor` is the common execution interface for all Skills.
-- `CommandSkillExecutor` converts a configured `builtin:*` Skill into an
-  internal command such as `read <path>` or `shell <command>`.
-- `file_summary` and `shell_command` are the currently registered Skills.
-- Skill-generated commands return to `ToolDispatcher`, so they use the same
-  permission checks, logging, history, and result handling as direct commands.
-- `CMakeLists.txt` must include every new `.cpp` file that should be compiled.
-- `.clang-format` exists and is based on Google style.
-
-Expected working demo commands:
+The intended runtime flow is:
 
 ```text
-read README.md
-write output.txt hello
-read output.txt
-edit output.txt hello => goodbye
-y
-shell pwd
-shell rm -rf temp
-n
-history
-replay task-1
-rerun task-1
-skills
-skill file_summary README.md
-skill shell_command pwd
-exit
+TuiApp -> Agent -> Task -> ToolDispatcher -> PermissionManager -> Tool
+                                  |
+                                  +-> SkillRegistry -> SkillExecutor -> ToolDispatcher
+                                  +-> McpClient
 ```
 
-Before claiming a feature is done, build and run a small interactive check.
+## Snapshot: 2026-07-13
 
-Current permission behavior:
+`main` contains the merged `feature/j` Diff feature, the `wmc15` TUI/Web
+Search work, and the MCP client work. The practical baseline is now beyond
+the original M4/M5 plan:
 
-- Low and medium risk operations are auto-approved.
-- High risk operations ask for confirmation.
-- Overwriting an existing file, writing sensitive paths, and dangerous shell
-  commands such as `rm -rf`, `sudo`, or `chmod` are high risk.
-- `PermissionManager` only evaluates risk. `TuiApp` owns the confirmation
-  prompt, and `Agent` records approved or denied outcomes.
-- Permission configuration work is currently owned by another contributor.
-  Do not duplicate or broadly rewrite `include/permission`, `src/permission`,
-  or `config/permissions.json` without coordinating with that owner.
+- Local file tools work: `read`, `write`, `edit`.
+- `write` and `edit` generate an in-memory unified diff; `diff` shows the
+  latest diff and `diff <path>` shows a particular file's diff during the
+  same app session.
+- Shell commands, per-session `shell cd <directory>`, `pwd`, `list`, and
+  `ls` are implemented. Dangerous operations still go through permission
+  evaluation and TUI confirmation.
+- History, `history <task-id>`, `history clear`, `replay`, `rerun`, context
+  display, and `context clear` are implemented.
+- The multi-panel TUI uses `TuiViewModel`, `TuiRenderer`, `TuiTheme`, and
+  `DiffRenderer`. `ViewStatus` and `plan_steps` are the current ViewModel
+  interface; do not reintroduce `ViewStepStatus`, `plan`, or string tool
+  status values.
+- Skills load from `config/skills.json`. Enabled demo Skills include
+  `file_summary`, `shell_command`, `web_search`, `build_project`, and
+  `run_tests`. Skill executors return internal commands to `ToolDispatcher`,
+  so permission, logging, and task-result handling are shared with direct
+  commands.
+- Web Search is implemented as a tool plus `builtin:web_search` executor.
+  It uses the mock provider by default; the Bailian provider is optional.
+- MCP is implemented through `McpClient`, JSON-RPC/stdin transport helpers,
+  and `config/mcp_servers.json`. `mcp servers`, `mcp tools`, and
+  `mcp call <server.tool> [arguments]` are supported.
 
-Current Skill behavior:
+This snapshot is a starting point, not a reason to assume the current branch
+is `main`: always inspect Git state first.
 
-- `skills` lists enabled entries loaded from `config/skills.json`.
-- `skill file_summary <path>` currently resolves to `read <path>`. It reads the
-  file but does not yet produce an AI-generated summary.
-- `skill shell_command <command>` resolves to `shell <command>` and still goes
-  through `PermissionManager`.
-- `SkillRegistry` owns Skill metadata and executor lookup.
-- `CommandSkillExecutor` owns the simple conversion from Skill arguments to an
-  internal command.
-- New simple command-based Skills should register another executor key instead
-  of adding another `if/else` chain to `SkillRegistry::Invoke`.
-- Web and MCP Skills should receive dedicated executors only after the
-  corresponding Web or MCP tool is implemented.
+## First Checks
 
-## Important First Checks
-
-Always check the current branch and local changes first:
+Run these from the repository root before editing:
 
 ```bash
 git status --short --branch
+git log --oneline --decorate -6
 ```
 
-The user may switch branches between conversations. Do not assume the previous
-branch is still active.
+Do not overwrite unrelated local changes. If Git reports a merge or rebase in
+progress, finish or explicitly abort that operation before starting new work.
 
-Do not overwrite uncommitted changes from other contributors. If unrelated files
-are dirty, leave them alone.
+For a branch that is behind `origin/main`, prefer an explicit merge that is
+easy to inspect:
 
-## Build And Run
+```bash
+git fetch origin
+git merge origin/main
+```
 
-Use these commands from the repository root:
+Avoid repeatedly clicking VS Code "Sync Changes" while conflicts are being
+resolved: its configured pull behavior can start a rebase unexpectedly.
+
+## Build, Test, and Run
+
+The project requires CMake, a C++17 compiler, libcurl, and the CMake package
+`nlohmann_json`.
 
 ```bash
 cmake -S . -B build
 cmake --build build
+ctest --test-dir build --output-on-failure
 ./build/devops_app
 ```
 
-Helper scripts may also be used:
+Equivalent helper scripts are available:
 
 ```bash
 ./scripts/build.sh
-./scripts/run.sh
 ./scripts/test.sh
+./scripts/run.sh
 ```
 
-## Formatting
+`CMakeLists.txt` must list every new `.cpp` file. In particular,
+`src/tui/DiffRenderer.cpp` and `src/tui/TuiRenderer.cpp` are both required for
+the current TUI/Diff implementation.
 
-The project uses clang-format with a Google-based style:
+## Working Demo Commands
 
-```bash
-./scripts/format.sh
+Use a disposable file name when testing write/edit commands.
+
+```text
+read README.md
+write demo-output.txt hello
+diff
+edit demo-output.txt hello => goodbye
+diff demo-output.txt
+shell pwd
+shell cd src
+pwd
+list
+history
+context
+skills
+skill file_summary README.md
+skill shell_command pwd
+skill web_search CMake build
+mcp servers
+mcp tools
+mcp call demo.echo hello
+exit
 ```
 
-Check formatting without changing files:
+For high-risk commands such as `shell rm -rf temp`, the TUI should ask for
+confirmation. Test them only with a safe disposable target.
 
-```bash
-./scripts/format.sh --check
+## Web Search and MCP Configuration
+
+Web Search defaults to the deterministic mock provider, so this works without
+an API key:
+
+```text
+web search CMake build
+skill web_search CMake build
 ```
 
-VS Code is configured to format C/C++ files on save. The recommended extensions
-are listed in `.vscode/extensions.json`.
+To use Bailian, configure environment variables outside the repository; never
+commit a key:
 
-If the team wants a pure formatting commit, run `./scripts/format.sh` in a
-separate commit so formatting does not hide behavioral changes.
+```text
+WEB_SEARCH_PROVIDER=bailian
+DASHSCOPE_API_KEY=<secret>
+```
 
-## Directory Responsibilities
+`DASHSCOPE_WEB_SEARCH_ENDPOINT` and `DASHSCOPE_MODEL` are optional overrides.
+The real provider requires network access; mock results are the expected local
+demo fallback.
 
-- `src/main.cpp`: application entry point.
-- `include/tui`, `src/tui`: terminal UI loop and user-facing output.
-- `include/agent`, `src/agent`: task creation, command parsing, task state
-  transitions, and high-level orchestration.
-- `include/context`, `src/context`: conversation and local context memory.
-- `include/tools`, `src/tools`: concrete tools such as file read/write, shell,
-  web search, and tool dispatch.
-- `include/permission`, `src/permission`: risk evaluation and user confirmation
-  for dangerous operations.
-- `include/logging`, `src/logging`: execution events and logs.
-- `include/storage`, `src/storage`: history persistence and replay.
-- `include/skills`, `src/skills`: Skill metadata loading, executor interfaces,
-  executor registration, and internal-command conversion.
-- `include/mcp`, `src/mcp`: MCP client integration.
-- `config`: JSON configuration examples.
-- `docs`: requirements, design, UML, API, DevOps, milestones, and Git workflow.
-- `scripts`: local build, run, test, lint, and format helpers.
-- `deploy`: Jenkins and Ansible files.
+MCP servers are declared in `config/mcp_servers.json`:
 
-## Collaboration Boundaries
+- `demo` is a local mock server for reliable demos.
+- `filesystem` uses stdio and an `npx` command. It needs Node/npm, package
+  availability, and any required network access. If it cannot start, report
+  the error from `mcp servers`/`mcp tools`; do not hide or hard-code a path.
 
-Keep work split by area to avoid conflicts:
+Read-only filesystem MCP tools can be auto-approved under the existing
+permission policy. Other MCP calls should preserve explicit permission checks.
 
-- TUI and agent flow: `include/tui`, `src/tui`, `include/agent`, `src/agent`,
-  `include/context`, `src/context`.
-- Tools and permissions: `include/tools`, `src/tools`, `include/permission`,
-  `src/permission`.
-- Logs and history: `include/logging`, `src/logging`, `include/storage`,
-  `src/storage`.
-- Skills: `include/skills`, `src/skills`, and `config/skills.json`.
-- DevOps and CI: `.gitlab-ci.yml`, `deploy`, `scripts`, `docs/devops.md`.
+## Important Interfaces and Ownership
 
-Only one person should edit `CMakeLists.txt` during a merge-heavy task.
+- `include/tools/ToolDispatcher.h` and `src/tools/ToolDispatcher.cpp` are the
+  command-routing hub. New commands need parsing, execution, user-facing
+  errors, and the appropriate permission path.
+- Diff state is held by `ToolDispatcher` in memory. It intentionally does not
+  survive an application restart.
+- `include/tui/TuiViewModel.h` is shared by `TuiApp` and `TuiRenderer`.
+  Keep `ViewStatus`, `plan_steps`, and enum-based `ToolCallView::status`
+  consistent at every call site.
+- `include/mcp`, `src/mcp` own MCP protocol/config/session behavior.
+- `include/skills`, `src/skills`, and `config/skills.json` own Skills.
+  Dedicated Web/MCP Skills should use an executor, then return to
+  `ToolDispatcher`; do not bypass permission or task handling.
+- `include/permission`, `src/permission`, and `config/permissions.json` are
+  owned by the permission contributor. Do not broadly rewrite them while
+  implementing another feature.
+- Only one person should edit `CMakeLists.txt` during merge-heavy work.
 
-Recommended current split:
+## Current Follow-up Priorities
 
-- Skill owner: finish Skill tests and add new executors without bypassing
-  `ToolDispatcher`.
-- Permission owner: continue the in-progress configuration work in
-  `include/permission`, `src/permission`, and `config/permissions.json`.
-- Context owner: add conversation persistence and context commands.
-- Docs/demo owner: document Skill architecture, commands, configuration,
-  execution flow, and demo results in `README.md` and `docs`.
-
-## Coding Rules
-
-- Use C++17.
-- Keep interfaces small and easy to explain.
-- Prefer simple standard-library code first.
-- Add source files to `CMakeLists.txt` when they should be built.
-- Use `TaskStatus` consistently:
-  - `Waiting`: task created but not started.
-  - `Planning`: agent is analyzing the input.
-  - `Running`: a tool or action is executing.
-  - `NeedPermission`: dangerous action needs confirmation.
-  - `Done`: task completed successfully.
-  - `Failed`: task failed and `task.error` should explain why.
-- Put successful output in `task.result`.
-- Put failure details in `task.error`.
-- Keep user-facing command output clear enough for a demo.
-- Do not hard-code secrets, API keys, tokens, or private endpoints.
-
-## Next Recommended Work
-
-M4 local tools and the first M5 Skill path are operational. The current focus is
-to stabilize and document M5 without duplicating the permission work already in
-progress.
-
-Minimum Skill demo scope:
-
-1. `skills` lists `file_summary` and `shell_command`.
-2. `skill file_summary README.md` resolves through an executor and reads the
-   file.
-3. `skill shell_command pwd` executes through `ShellTool`.
-4. `skill shell_command rm -rf temp` still asks for permission.
-5. Unknown, disabled, unsupported, and missing-argument Skills return clear
-   errors.
-6. Core tests verify Registry loading, executor lookup, and command conversion.
-
-Documentation work can proceed now:
-
-- Update `docs/api.md` with `Skill`, `SkillInvocation`, `SkillExecutor`,
-  `CommandSkillExecutor`, and `SkillRegistry`.
-- Update design/UML docs with the flow:
-  `TUI -> Agent -> ToolDispatcher -> SkillRegistry -> SkillExecutor ->
-  ToolDispatcher -> PermissionManager -> Tool`.
-- Clearly state that `file_summary` is currently a file-read alias, not an AI
-  summarizer.
-- Document how to add a Skill entry and register its `builtin:*` executor.
-
-After M5 documentation and tests are stable, implement Web or MCP as separate
-tools before exposing them as Skills.
+1. Add focused tests for Diff command behavior, TUI ViewModel rendering, Web
+   Search error paths, and MCP stdio failure/permission cases.
+2. Stabilize the public demo: document mock Web Search and demo MCP first,
+   then treat real Bailian/filesystem MCP connectivity as optional integration
+   checks.
+3. Improve Skills without adding `if/else` chains to `SkillRegistry`; add a
+   dedicated executor when a new capability needs special validation.
+4. Polish the TUI only through `TuiViewModel` and renderer components, not by
+   mixing presentation code into tools.
+5. Keep docs (`README.md`, `docs/api.md`, `docs/design.md`) aligned whenever a
+   command or configuration key changes.
 
 ## Review Checklist
 
-Before saying work is finished:
+Before claiming a feature or merge is complete:
 
 ```bash
 git status --short --branch
 cmake -S . -B build
 cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Then manually run the relevant TUI command. For a merge involving Diff or
+ViewModel code, at minimum test `write -> diff`; for Web/MCP code test the
+mock/demo path before relying on external services.
+
+The code style is Google-based `.clang-format`. If `clang-format` is available,
+check with:
+
+```bash
 ./scripts/format.sh --check
 ```
 
-Then manually try the relevant TUI commands, for example:
-
-```text
-read README.md
-write output.txt hello
-read output.txt
-edit output.txt hello => goodbye
-shell pwd
-shell rm -rf temp
-skills
-skill file_summary README.md
-skill shell_command pwd
-unknown
-exit
-```
-
-If formatting check fails because existing files are not yet formatted, say that
-clearly instead of mixing formatting changes into feature work.
+Keep bulk formatting in a separate commit. If format checking fails only on
+pre-existing unrelated files, report it instead of hiding the functional diff
+inside a broad reformat.

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <memory>
 #include <string>
 
@@ -9,9 +8,10 @@
 
 namespace devops::tools {
 
-class BraveWebSearchProvider final : public WebSearchProvider {
+class BailianWebSearchProvider final : public WebSearchProvider {
    public:
-    BraveWebSearchProvider(std::string api_key, std::shared_ptr<const HttpClient> http_client);
+    BailianWebSearchProvider(std::string api_key, std::shared_ptr<const HttpClient> http_client,
+                             std::string endpoint, std::string model);
 
     std::string Name() const override;
 
@@ -20,6 +20,8 @@ class BraveWebSearchProvider final : public WebSearchProvider {
    private:
     std::string api_key_;
     std::shared_ptr<const HttpClient> http_client_;
+    std::string endpoint_;
+    std::string model_;
 };
 
 }  // namespace devops::tools
