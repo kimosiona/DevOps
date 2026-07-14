@@ -76,6 +76,7 @@ WebSearchResponse BailianWebSearchProvider::Search(const std::string& query,
     request_body["parameters"]["search_options"] = {
         {"search_strategy", "turbo"},
         {"enable_source", true},
+        {"forced_search", true},
     };
     request_body["parameters"]["result_format"] = "message";
 
