@@ -24,6 +24,21 @@ CURLcode EnsureCurlInitialized() {
     return result;
 }
 
+bool IsRetryableCurlError(CURLcode result) {
+    switch (result) {
+        case CURLE_OPERATION_TIMEDOUT:
+        case CURLE_COULDNT_CONNECT:
+        case CURLE_COULDNT_RESOLVE_HOST:
+        case CURLE_RECV_ERROR:
+        case CURLE_SEND_ERROR:
+        case CURLE_GOT_NOTHING:
+        case CURLE_SSL_CONNECT_ERROR:
+            return true;
+        default:
+            return false;
+    }
+}
+
 std::size_t WriteCallback(char* data, std::size_t size, std::size_t count, void* user_data) {
     auto* context = static_cast<WriteContext*>(user_data);
 
@@ -108,6 +123,7 @@ HttpResponse PerformRequest(const std::string& url, const std::vector<std::strin
     }
 
     if (request_result != CURLE_OK) {
+        response.retryable = IsRetryableCurlError(request_result);
         response.error = std::string("HTTP request failed: ") + curl_easy_strerror(request_result);
         return response;
     }

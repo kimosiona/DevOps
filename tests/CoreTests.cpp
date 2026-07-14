@@ -57,6 +57,8 @@ std::string EscapeJson(const std::string& value) {
 class FakeHttpClient final : public devops::tools::HttpClient {
    public:
     devops::tools::HttpResponse response;
+    std::vector<devops::tools::HttpResponse> post_responses;
+    mutable std::size_t post_calls = 0;
     mutable std::string last_url;
     mutable std::vector<std::string> last_headers;
     mutable std::string last_body;
@@ -74,6 +76,11 @@ class FakeHttpClient final : public devops::tools::HttpClient {
         last_url = url;
         last_headers = headers;
         last_body = body;
+        ++post_calls;
+        if (!post_responses.empty()) {
+            const std::size_t index = std::min(post_calls - 1, post_responses.size() - 1);
+            return post_responses[index];
+        }
         return response;
     }
 };
@@ -665,6 +672,8 @@ int main(int argc, char* argv[]) {
           "Bailian web search should use the configured endpoint");
     Check(fake_http_client->last_body.find("\"enable_search\":true") != std::string::npos,
           "Bailian web search should enable online search");
+    Check(fake_http_client->last_body.find("\"forced_search\":true") != std::string::npos,
+          "Bailian web search should force online search");
 
     bool bailian_token_header_found = false;
     for (const auto& header : fake_http_client->last_headers) {
@@ -674,6 +683,19 @@ int main(int argc, char* argv[]) {
         }
     }
     Check(bailian_token_header_found, "Bailian web search should send the API key");
+
+    auto retrying_http_client = std::make_shared<FakeHttpClient>();
+    devops::tools::HttpResponse timeout_response;
+    timeout_response.retryable = true;
+    timeout_response.error = "HTTP request failed: Timeout was reached";
+    retrying_http_client->post_responses = {timeout_response, fake_http_client->response};
+    auto retrying_search_provider = std::make_shared<devops::tools::BailianWebSearchProvider>(
+        "dashscope-test-key", retrying_http_client, "https://dashscope.test/generation",
+        "qwen-plus", 2);
+    const auto retrying_search = retrying_search_provider->Search("C++17 tutorial", 3);
+    Check(retrying_search.success, "Bailian web search should recover from a transient timeout");
+    Check(retrying_http_client->post_calls == 2,
+          "Bailian web search should retry a transient timeout once");
 
     const auto missing_web_query = dispatcher.Execute("web search");
     Check(!missing_web_query.success, "web search command should reject a missing query");

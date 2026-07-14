@@ -1,6 +1,7 @@
 #include "tools/WebSearchTool.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cctype>
 #include <cstdlib>
 #include <memory>
@@ -39,6 +40,22 @@ std::string ReadEnvironment(const char* name) {
     return value == nullptr ? "" : value;
 }
 
+long ReadBoundedLong(const char* name, long fallback, long minimum, long maximum) {
+    const std::string value = Trim(ReadEnvironment(name));
+    if (value.empty()) {
+        return fallback;
+    }
+
+    char* end = nullptr;
+    errno = 0;
+    const long parsed = std::strtol(value.c_str(), &end, 10);
+    if (errno != 0 || end == value.c_str() || *end != '\0') {
+        return fallback;
+    }
+
+    return std::clamp(parsed, minimum, maximum);
+}
+
 }  // namespace
 
 WebSearchTool::WebSearchTool() {
@@ -53,6 +70,9 @@ WebSearchTool::WebSearchTool() {
         const std::string api_key = Trim(ReadEnvironment("DASHSCOPE_API_KEY"));
         std::string endpoint = Trim(ReadEnvironment("DASHSCOPE_WEB_SEARCH_ENDPOINT"));
         std::string model = Trim(ReadEnvironment("DASHSCOPE_MODEL"));
+        const long timeout_seconds =
+            ReadBoundedLong("DASHSCOPE_WEB_SEARCH_TIMEOUT_SECONDS", 45, 5, 120);
+        const long retry_count = ReadBoundedLong("DASHSCOPE_WEB_SEARCH_RETRIES", 1, 0, 3);
 
         if (endpoint.empty()) {
             endpoint =
@@ -65,7 +85,8 @@ WebSearchTool::WebSearchTool() {
         }
 
         provider_ = std::make_shared<BailianWebSearchProvider>(
-            api_key, std::make_shared<CurlHttpClient>(60), endpoint, model);
+            api_key, std::make_shared<CurlHttpClient>(timeout_seconds), endpoint, model,
+            static_cast<std::size_t>(retry_count + 1));
         return;
     }
 

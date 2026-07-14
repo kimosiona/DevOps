@@ -1,9 +1,11 @@
 #include "tools/BailianWebSearchProvider.h"
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -29,15 +31,25 @@ std::string BuildHttpError(const HttpResponse& response) {
     return "Bailian Web Search returned HTTP status " + std::to_string(response.status_code) + ".";
 }
 
+bool IsRetryableResponse(const HttpResponse& response) {
+    if (!response.transport_success) {
+        return response.retryable;
+    }
+
+    return response.status_code == 429 || response.status_code >= 500;
+}
+
 }  // namespace
 
 BailianWebSearchProvider::BailianWebSearchProvider(std::string api_key,
                                                    std::shared_ptr<const HttpClient> http_client,
-                                                   std::string endpoint, std::string model)
+                                                   std::string endpoint, std::string model,
+                                                   std::size_t max_attempts)
     : api_key_(std::move(api_key)),
       http_client_(std::move(http_client)),
       endpoint_(std::move(endpoint)),
-      model_(std::move(model)) {}
+      model_(std::move(model)),
+      max_attempts_(std::max<std::size_t>(1, max_attempts)) {}
 
 std::string BailianWebSearchProvider::Name() const {
     return "bailian";
@@ -76,6 +88,7 @@ WebSearchResponse BailianWebSearchProvider::Search(const std::string& query,
     request_body["parameters"]["search_options"] = {
         {"search_strategy", "turbo"},
         {"enable_source", true},
+        {"forced_search", true},
     };
     request_body["parameters"]["result_format"] = "message";
 
@@ -85,15 +98,32 @@ WebSearchResponse BailianWebSearchProvider::Search(const std::string& query,
         "Accept: application/json",
     };
 
-    const HttpResponse http_response = http_client_->Post(endpoint_, headers, request_body.dump());
+    HttpResponse http_response;
+    std::size_t attempts = 0;
+
+    for (; attempts < max_attempts_; ++attempts) {
+        http_response = http_client_->Post(endpoint_, headers, request_body.dump());
+
+        if (!IsRetryableResponse(http_response) || attempts + 1 >= max_attempts_) {
+            break;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
 
     if (!http_response.transport_success) {
         response.error = http_response.error;
+        if (attempts > 0) {
+            response.error += " (failed after " + std::to_string(attempts + 1) + " attempts).";
+        }
         return response;
     }
 
     if (http_response.status_code < 200 || http_response.status_code >= 300) {
         response.error = BuildHttpError(http_response);
+        if (attempts > 0) {
+            response.error += " Failed after " + std::to_string(attempts + 1) + " attempts.";
+        }
         return response;
     }
 
