@@ -45,7 +45,20 @@ export DASHSCOPE_MODEL=qwen-plus
 export DASHSCOPE_WEB_SEARCH_ENDPOINT="https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
 ```
 
-后续 AI 推理层可使用 DeepSeek API，并通过 `DEEPSEEK_API_KEY` 配置；
+## AI 接口框架
+
+项目提供独立的 `LlmClient` 接口和 `DeepSeekClient` 实现，当前用于建立模型
+对话与 Tool Calls 的稳定边界；它尚未改变现有命令路由或权限策略。未来 Agent
+收到模型工具调用后，仍必须回到 `ToolDispatcher` 和 `PermissionManager`。
+
+DeepSeek 配置放在仓库外：
+
+```bash
+export DEEPSEEK_API_KEY="你的 DeepSeek API Key"
+export DEEPSEEK_MODEL="deepseek-chat" # 可选
+export DEEPSEEK_API_ENDPOINT="https://api.deepseek.com/chat/completions" # 可选
+```
+
 联网搜索与 AI 推理使用不同的 Provider 和 Key。
 
 ## Documents
