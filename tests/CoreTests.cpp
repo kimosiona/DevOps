@@ -898,23 +898,45 @@ int main(int argc, char* argv[]) {
         {"call-read-only", "read_file", R"json({"path":"flow.txt"})json"});
     devops::llm::LlmResponse read_only_final_response;
     read_only_final_response.success = true;
-    read_only_final_response.content = "The file was updated.";
-    devops::llm::LlmResponse repeated_read_only_final_response;
-    repeated_read_only_final_response.success = true;
-    repeated_read_only_final_response.content = "The file was updated.";
-    read_only_mutation_llm->responses = {read_only_tool_response, read_only_final_response,
-                                         repeated_read_only_final_response};
+    read_only_final_response.content = "The file already has final value; no change is needed.";
+    read_only_mutation_llm->responses = {read_only_tool_response, read_only_final_response};
 
     devops::agent::Agent read_only_mutation_agent(read_only_mutation_llm);
     auto read_only_mutation_task =
         read_only_mutation_agent.CreateTask("Modify flow.txt to contain final value.");
     read_only_mutation_task = read_only_mutation_agent.RunTask(read_only_mutation_task);
-    Check(read_only_mutation_task.status == TaskStatus::Failed,
-          "reading a file must not satisfy a requested file content change");
-    Check(read_only_mutation_task.error.find("No changes were made.") != std::string::npos,
+    Check(read_only_mutation_task.status == TaskStatus::Done,
+          "verified no-op file content changes should complete without writing");
+    Check(read_only_mutation_task.result ==
+              "The file already has final value; no change is needed.",
+          "read-only inspection should allow an explicit no-change response");
+    Check(read_only_mutation_llm->requests.size() == 2,
+          "verified no-op file content changes should not request a write tool call");
+
+    auto unconfirmed_change_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse unconfirmed_read_response;
+    unconfirmed_read_response.success = true;
+    unconfirmed_read_response.tool_calls.push_back(
+        {"call-unconfirmed-read", "read_file", R"json({"path":"flow.txt"})json"});
+    devops::llm::LlmResponse unconfirmed_change_response;
+    unconfirmed_change_response.success = true;
+    unconfirmed_change_response.content = "The file was updated.";
+    devops::llm::LlmResponse repeated_unconfirmed_change_response;
+    repeated_unconfirmed_change_response.success = true;
+    repeated_unconfirmed_change_response.content = "The file was updated.";
+    unconfirmed_change_llm->responses = {unconfirmed_read_response, unconfirmed_change_response,
+                                          repeated_unconfirmed_change_response};
+
+    devops::agent::Agent unconfirmed_change_agent(unconfirmed_change_llm);
+    auto unconfirmed_change_task =
+        unconfirmed_change_agent.CreateTask("Modify flow.txt to contain final value.");
+    unconfirmed_change_task = unconfirmed_change_agent.RunTask(unconfirmed_change_task);
+    Check(unconfirmed_change_task.status == TaskStatus::Failed,
+          "reading a file must not satisfy a claimed file content change");
+    Check(unconfirmed_change_task.error.find("No changes were made.") != std::string::npos,
           "read-only inspection must not justify a file change claim");
-    Check(read_only_mutation_llm->requests.size() == 3,
-          "file content changes should require a write or edit tool call");
+    Check(unconfirmed_change_llm->requests.size() == 3,
+          "claimed file content changes should require a write or edit tool call");
 
     auto rejected_mutation_llm = std::make_shared<FakeLlmClient>();
     devops::llm::LlmResponse rejected_tool_response;
