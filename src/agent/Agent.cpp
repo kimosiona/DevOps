@@ -25,9 +25,17 @@ const char kCodingAgentSystemPrompt[] =
     "in the user's language.";
 
 const char kMutationToolConstraint[] =
-    "The user's request may change local state. You must use a provided tool before claiming "
-    "that any file, command, or project state was changed. If you need more information, ask a "
-    "clarifying question instead of claiming completion.";
+    "The user's request may change local state. Before claiming that any file, command, or "
+    "project state was changed, you must call a relevant local tool and wait for its successful "
+    "result. For file-content changes, inspect with read_file and then use write_file or edit_file "
+    "when a change is needed. Conversation context and web-search results are not evidence of "
+    "the current local state. If a tool fails or is rejected, report that failure instead of "
+    "claiming completion.";
+
+const char kMutationToolRetry[] =
+    "The user requested a local change, but no relevant local tool was successfully executed. Do "
+    "not rely on conversation context, web-search results, or claim the current file state. Call "
+    "an appropriate local tool and wait for its successful result before giving a final answer.";
 
 std::string Trim(const std::string& text) {
     const auto start = text.find_first_not_of(" \t\n\r");
@@ -139,6 +147,40 @@ bool HasMutationIntent(const std::string& input) {
         english = english.substr(7);
     }
     return StartsWithAny(english, english_verbs);
+}
+
+bool HasFileContentMutationIntent(const std::string& input) {
+    const std::string trimmed = Trim(input);
+    static const std::vector<std::string> chinese_verbs = {
+        "创建", "新建", "写入", "覆盖", "覆写", "修改", "编辑",
+    };
+    static const std::vector<std::string> english_verbs = {
+        "create ", "write ", "overwrite ", "modify ", "edit ", "replace ",
+    };
+
+    if (StartsWithAny(trimmed, chinese_verbs)) {
+        return true;
+    }
+    if ((trimmed.rfind("请", 0) == 0 || trimmed.rfind("帮我", 0) == 0 ||
+         trimmed.rfind("把", 0) == 0 || trimmed.rfind("将", 0) == 0) &&
+        ContainsAny(trimmed, chinese_verbs)) {
+        return true;
+    }
+
+    std::string english = ToLowerAscii(trimmed);
+    if (english.rfind("please ", 0) == 0) {
+        english = english.substr(7);
+    }
+    return StartsWithAny(english, english_verbs);
+}
+
+bool IsRelevantLocalMutationTool(const devops::llm::LlmToolCall& call) {
+    return call.name == "read_file" || call.name == "write_file" || call.name == "edit_file" ||
+           call.name == "shell_command" || call.name == "list_files";
+}
+
+bool IsFileContentMutationTool(const devops::llm::LlmToolCall& call) {
+    return call.name == "write_file" || call.name == "edit_file";
 }
 
 bool IsDirectCommand(const std::string& input) {
@@ -385,7 +427,12 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
     std::vector<llm::LlmToolCall> tool_calls;
     std::size_t next_tool_call_index = 0;
     int completed_rounds = 0;
+    int mutation_tool_retries = 0;
     bool approve_pending_tool = false;
+    bool has_successful_mutation_tool_execution = false;
+    bool has_successful_file_content_mutation = false;
+    const bool requires_mutation_tool = HasMutationIntent(task.input);
+    const bool requires_file_content_mutation = HasFileContentMutationIntent(task.input);
 
     const auto pending = pending_llm_executions_.find(task.id);
     if (pending != pending_llm_executions_.end()) {
@@ -435,6 +482,14 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
             task.steps.push_back("Tool executed: " + call.name + " (" + command.command + ")");
             logger_.LogToolExecution(task.id, tool_result.tool_name.empty() ? call.name : tool_result.tool_name,
                                      command.command, tool_result.duration_ms);
+            if (IsRelevantLocalMutationTool(call) && tool_result.success &&
+                tool_result.has_tool_execution) {
+                has_successful_mutation_tool_execution = true;
+            }
+            if (IsFileContentMutationTool(call) && tool_result.success &&
+                tool_result.has_tool_execution) {
+                has_successful_file_content_mutation = true;
+            }
             ++next_tool_call_index;
         }
 
@@ -451,6 +506,24 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
         }
 
         if (llm_response.tool_calls.empty()) {
+            const bool missing_required_mutation_execution =
+                requires_file_content_mutation ? !has_successful_file_content_mutation
+                                               : !has_successful_mutation_tool_execution;
+            if (requires_mutation_tool && missing_required_mutation_execution &&
+                mutation_tool_retries == 0) {
+                request.messages.push_back(
+                    {llm::LlmRole::Assistant, llm_response.content, "", ""});
+                request.messages.push_back({llm::LlmRole::User, kMutationToolRetry, "", ""});
+                task.steps.push_back("AI response rejected: mutation request requires a tool call");
+                ++mutation_tool_retries;
+                continue;
+            }
+            if (requires_mutation_tool && missing_required_mutation_execution) {
+                result.error =
+                    "AI did not successfully execute the required local tool to verify or change "
+                    "the current project state. No changes were made.";
+                return result;
+            }
             if (llm_response.content.empty()) {
                 result.error = "AI returned neither a final answer nor a tool call.";
                 return result;

@@ -857,6 +857,115 @@ int main(int argc, char* argv[]) {
               "AI agent should preserve the tool call id when returning a result");
     }
 
+    auto guarded_mutation_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse unverified_response;
+    unverified_response.success = true;
+    unverified_response.content = "The file already has the requested content.";
+    devops::llm::LlmResponse verify_file_response;
+    verify_file_response.success = true;
+    verify_file_response.tool_calls.push_back(
+        {"call-verify-file", "read_file", R"json({"path":"flow.txt"})json"});
+    devops::llm::LlmResponse update_file_response;
+    update_file_response.success = true;
+    update_file_response.tool_calls.push_back(
+        {"call-update-file", "edit_file",
+         R"json({"path":"flow.txt","old_text":"goodbye world","new_text":"final value"})json"});
+    devops::llm::LlmResponse verified_final_response;
+    verified_final_response.success = true;
+    verified_final_response.content = "I updated the file after verifying its current content.";
+    guarded_mutation_llm->responses = {
+        unverified_response, verify_file_response, update_file_response, verified_final_response};
+
+    devops::agent::Agent guarded_mutation_agent(guarded_mutation_llm);
+    auto guarded_mutation_task =
+        guarded_mutation_agent.CreateTask("Modify flow.txt to contain final value.");
+    guarded_mutation_task = guarded_mutation_agent.RunTask(guarded_mutation_task);
+    Check(guarded_mutation_task.status == TaskStatus::NeedPermission,
+          "file content changes should wait for user permission");
+    guarded_mutation_task = guarded_mutation_agent.RunTask(guarded_mutation_task, true);
+    Check(guarded_mutation_task.status == TaskStatus::Done,
+          "mutation tasks should complete after the model updates the current file state");
+    Check(guarded_mutation_task.result ==
+              "I updated the file after verifying its current content.",
+          "mutation tasks should not accept an unverified first response");
+    Check(guarded_mutation_llm->requests.size() == 4,
+          "mutation tasks should inspect and update the file after an unverified model response");
+
+    auto read_only_mutation_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse read_only_tool_response;
+    read_only_tool_response.success = true;
+    read_only_tool_response.tool_calls.push_back(
+        {"call-read-only", "read_file", R"json({"path":"flow.txt"})json"});
+    devops::llm::LlmResponse read_only_final_response;
+    read_only_final_response.success = true;
+    read_only_final_response.content = "The file was updated.";
+    devops::llm::LlmResponse repeated_read_only_final_response;
+    repeated_read_only_final_response.success = true;
+    repeated_read_only_final_response.content = "The file was updated.";
+    read_only_mutation_llm->responses = {read_only_tool_response, read_only_final_response,
+                                         repeated_read_only_final_response};
+
+    devops::agent::Agent read_only_mutation_agent(read_only_mutation_llm);
+    auto read_only_mutation_task =
+        read_only_mutation_agent.CreateTask("Modify flow.txt to contain final value.");
+    read_only_mutation_task = read_only_mutation_agent.RunTask(read_only_mutation_task);
+    Check(read_only_mutation_task.status == TaskStatus::Failed,
+          "reading a file must not satisfy a requested file content change");
+    Check(read_only_mutation_task.error.find("No changes were made.") != std::string::npos,
+          "read-only inspection must not justify a file change claim");
+    Check(read_only_mutation_llm->requests.size() == 3,
+          "file content changes should require a write or edit tool call");
+
+    auto rejected_mutation_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse rejected_tool_response;
+    rejected_tool_response.success = true;
+    rejected_tool_response.tool_calls.push_back(
+        {"call-unsupported-tool", "unsupported_tool", R"json({})json"});
+    devops::llm::LlmResponse unsupported_tool_final_response;
+    unsupported_tool_final_response.success = true;
+    unsupported_tool_final_response.content = "The file was updated.";
+    devops::llm::LlmResponse repeated_unsupported_tool_final_response;
+    repeated_unsupported_tool_final_response.success = true;
+    repeated_unsupported_tool_final_response.content = "The file was updated.";
+    rejected_mutation_llm->responses = {rejected_tool_response, unsupported_tool_final_response,
+                                        repeated_unsupported_tool_final_response};
+
+    devops::agent::Agent rejected_mutation_agent(rejected_mutation_llm);
+    auto rejected_mutation_task =
+        rejected_mutation_agent.CreateTask("Modify flow.txt to contain goodbye world.");
+    rejected_mutation_task = rejected_mutation_agent.RunTask(rejected_mutation_task);
+    Check(rejected_mutation_task.status == TaskStatus::Failed,
+          "rejected AI tool calls must not satisfy a mutation task");
+    Check(rejected_mutation_task.error.find("No changes were made.") != std::string::npos,
+          "mutation tasks must report that no change occurred after failed tool execution");
+    Check(rejected_mutation_llm->requests.size() == 3,
+          "mutation tasks should reject a final answer after an unsupported tool call");
+
+    auto irrelevant_tool_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse web_search_response;
+    web_search_response.success = true;
+    web_search_response.tool_calls.push_back(
+        {"call-web-search", "web_search", R"json({"query":"file editing"})json"});
+    devops::llm::LlmResponse irrelevant_tool_final_response;
+    irrelevant_tool_final_response.success = true;
+    irrelevant_tool_final_response.content = "The file was updated.";
+    devops::llm::LlmResponse repeated_irrelevant_tool_final_response;
+    repeated_irrelevant_tool_final_response.success = true;
+    repeated_irrelevant_tool_final_response.content = "The file was updated.";
+    irrelevant_tool_llm->responses = {web_search_response, irrelevant_tool_final_response,
+                                      repeated_irrelevant_tool_final_response};
+
+    devops::agent::Agent irrelevant_tool_agent(irrelevant_tool_llm);
+    auto irrelevant_tool_task =
+        irrelevant_tool_agent.CreateTask("Modify flow.txt to contain goodbye world.");
+    irrelevant_tool_task = irrelevant_tool_agent.RunTask(irrelevant_tool_task);
+    Check(irrelevant_tool_task.status == TaskStatus::Failed,
+          "non-local AI tools must not satisfy a mutation task");
+    Check(irrelevant_tool_task.error.find("No changes were made.") != std::string::npos,
+          "web search results must not justify a local change claim");
+    Check(irrelevant_tool_llm->requests.size() == 3,
+          "mutation tasks should reject a final answer after an irrelevant tool call");
+
     auto permission_agent_llm = std::make_shared<FakeLlmClient>();
     devops::llm::LlmResponse write_request_response;
     write_request_response.success = true;
