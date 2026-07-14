@@ -173,7 +173,11 @@ skill web_search <query>
 - `bailian`：真实联网实现，通过 `DASHSCOPE_API_KEY` 调用百炼。
 
 切换 Provider 不需要改变 `skill web_search <query>` 命令。百炼使用 POST JSON，
-因此 `HttpClient` 同时提供 `Get` 和 `Post` 接口。
+因此 `HttpClient` 同时提供 `Get` 和 `Post` 接口。百炼请求默认启用
+`forced_search`；`DASHSCOPE_WEB_SEARCH_TIMEOUT_SECONDS` 控制单次超时（默认 45 秒，
+范围 5～120 秒），`DASHSCOPE_WEB_SEARCH_RETRIES` 控制瞬时错误的额外重试次数
+（默认 1 次，范围 0～3 次）。可重试错误包括连接/超时错误、HTTP 429 和 5xx；
+鉴权和请求参数错误不会重试。
 
 ## Context
 
