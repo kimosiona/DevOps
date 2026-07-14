@@ -496,6 +496,8 @@ Task Agent::RunTask(Task task, bool permission_approved) {
                 result.permission_request.reason);
         } else if (result.success) {
             task.result = result.output;
+            task.error.clear();
+            task.permission_request = {};
             task.status = TaskStatus::Done;
             context_message_type = result.has_tool_execution ? "tool_result" : "text";
         } else {

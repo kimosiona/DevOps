@@ -875,6 +875,8 @@ int main(int argc, char* argv[]) {
     permission_task = permission_agent.RunTask(permission_task, true);
     Check(permission_task.status == TaskStatus::Done,
           "AI task should resume after the user approves its tool call");
+    Check(permission_task.error.empty(),
+          "successful permission resume should clear the previous permission error");
     Check(ReadTextFile("ai-agent-test.txt") == "created by AI",
           "approved AI file writes should use the existing ToolDispatcher");
     fs::remove("ai-agent-test.txt", error_code);
