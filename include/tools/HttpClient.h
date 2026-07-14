@@ -6,6 +6,7 @@
 namespace devops::tools {
 struct HttpResponse {
     bool transport_success = false;
+    bool retryable = false;
     long status_code = 0;
     std::string body;
     std::string error;

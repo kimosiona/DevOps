@@ -43,6 +43,8 @@ export DASHSCOPE_API_KEY="你的百炼 API Key"
 ```bash
 export DASHSCOPE_MODEL=qwen-plus
 export DASHSCOPE_WEB_SEARCH_ENDPOINT="https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
+export DASHSCOPE_WEB_SEARCH_TIMEOUT_SECONDS=45
+export DASHSCOPE_WEB_SEARCH_RETRIES=1
 ```
 
 ## AI 接口框架
@@ -59,6 +61,11 @@ export DEEPSEEK_MODEL="deepseek-chat" # 可选
 export DEEPSEEK_API_ENDPOINT="https://api.deepseek.com/chat/completions" # 可选
 ```
 
+百炼搜索默认每次请求最多等待 45 秒，遇到超时、连接失败、HTTP 429 或 5xx 时重试
+1 次。超时可配置为 5～120 秒，额外重试次数可配置为 0～3。请求会启用
+`forced_search`，减少模型未执行联网检索而返回 0 条来源的情况。
+
+后续 AI 推理层可使用 DeepSeek API，并通过 `DEEPSEEK_API_KEY` 配置；
 联网搜索与 AI 推理使用不同的 Provider 和 Key。
 
 ## Documents
