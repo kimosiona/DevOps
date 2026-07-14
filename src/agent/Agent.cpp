@@ -1,12 +1,27 @@
 #include "agent/Agent.h"
 
+#include <memory>
+#include <sstream>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include "agent/Task.h"
+#include "llm/DeepSeekClient.h"
+#include <nlohmann/json.hpp>
 #include "permission/RiskLevel.h"
 #include "storage/HistoryStorage.h"
+#include "tools/HttpClient.h"
 namespace {
+
+constexpr int kMaxLlmRounds = 8;
+
+const char kCodingAgentSystemPrompt[] =
+    "You are a terminal coding agent. Analyze the user's task and use the provided tools when "
+    "you need project information or must perform a local action. Never invent tool results. "
+    "After receiving tool results, continue until you can give a concise final answer. Respond "
+    "in the user's language.";
 
 std::string Trim(const std::string& text) {
     const auto start = text.find_first_not_of(" \t\n\r");
@@ -66,11 +81,182 @@ std::string BuildRerunOutput(const devops::agent::Task& source_task, const std::
            output;
 }
 
+bool IsDirectCommand(const std::string& input) {
+    const std::string trimmed = Trim(input);
+    if (trimmed == "history" || trimmed == "history clear" || trimmed == "diff" ||
+        trimmed == "pwd" || trimmed == "list" || trimmed == "ls" || trimmed == "skills" ||
+        trimmed == "mcp tools" || trimmed == "mcp servers" || trimmed == "mcp_tools" ||
+        trimmed == "mcp_servers" || trimmed == "web search") {
+        return true;
+    }
+
+    static const std::vector<std::string> prefixes = {
+        "read ", "write ", "edit ", "shell ", "run ", "history ", "diff ", "list ",
+        "ls ", "skill ", "replay ", "rerun ", "web search ", "mcp ",
+    };
+    for (const auto& prefix : prefixes) {
+        if (trimmed.rfind(prefix, 0) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<devops::llm::LlmToolDefinition> BuildLlmToolDefinitions() {
+    using devops::llm::LlmToolDefinition;
+
+    return {
+        {"read_file", "Read a UTF-8 text file from the current project.",
+         R"json({"type":"object","properties":{"path":{"type":"string","description":"Path to read"}},"required":["path"],"additionalProperties":false})json"},
+        {"write_file", "Create or replace a text file. This may require user confirmation.",
+         R"json({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false})json"},
+        {"edit_file", "Replace exact text in an existing file. This may require user confirmation.",
+         R"json({"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"],"additionalProperties":false})json"},
+        {"shell_command", "Run a shell command in the current session directory. Dangerous commands require user confirmation.",
+         R"json({"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false})json"},
+        {"list_files", "List files in a project directory.",
+         R"json({"type":"object","properties":{"path":{"type":"string","description":"Optional directory path"}},"additionalProperties":false})json"},
+        {"get_working_directory", "Show the current session working directory.",
+         R"json({"type":"object","properties":{},"additionalProperties":false})json"},
+        {"web_search", "Search the web for relevant documentation and sources.",
+         R"json({"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false})json"},
+    };
+}
+
+devops::llm::LlmRequest BuildLlmRequest(
+    const std::vector<devops::context::ContextMessage>& context_messages,
+    const devops::agent::Task& task) {
+    devops::llm::LlmRequest request;
+    request.messages.push_back({devops::llm::LlmRole::System, kCodingAgentSystemPrompt, "", ""});
+
+    bool contains_current_task_input = false;
+    for (const auto& context_message : context_messages) {
+        const auto role = context_message.role == "user" ? devops::llm::LlmRole::User
+                                                           : devops::llm::LlmRole::Assistant;
+        request.messages.push_back({role, context_message.content, "", ""});
+        contains_current_task_input = contains_current_task_input ||
+                                      (context_message.task_id == task.id &&
+                                       context_message.role == "user");
+    }
+
+    if (!contains_current_task_input) {
+        request.messages.push_back({devops::llm::LlmRole::User, task.input, "", ""});
+    }
+
+    request.tools = BuildLlmToolDefinitions();
+    return request;
+}
+
+struct LlmToolCommand {
+    bool success = false;
+    std::string command;
+    std::string error;
+};
+
+bool ReadRequiredString(const nlohmann::json& arguments, const char* field, std::string& value,
+                        std::string& error, bool allow_empty = false) {
+    if (!arguments.contains(field) || !arguments[field].is_string()) {
+        error = std::string("Tool argument '") + field + "' must be a string.";
+        return false;
+    }
+
+    value = arguments[field].get<std::string>();
+    if (!allow_empty && value.empty()) {
+        error = std::string("Tool argument '") + field + "' must not be empty.";
+        return false;
+    }
+    return true;
+}
+
+LlmToolCommand BuildLlmToolCommand(const devops::llm::LlmToolCall& call) {
+    LlmToolCommand result;
+    nlohmann::json arguments;
+
+    try {
+        arguments = nlohmann::json::parse(call.arguments_json.empty() ? "{}" : call.arguments_json);
+    } catch (const nlohmann::json::exception& exception) {
+        result.error = std::string("Invalid JSON arguments: ") + exception.what();
+        return result;
+    }
+
+    if (!arguments.is_object()) {
+        result.error = "Tool arguments must be a JSON object.";
+        return result;
+    }
+
+    std::string value;
+    if (call.name == "read_file") {
+        if (ReadRequiredString(arguments, "path", value, result.error)) {
+            result.success = true;
+            result.command = "read " + value;
+        }
+    } else if (call.name == "write_file") {
+        std::string content;
+        if (ReadRequiredString(arguments, "path", value, result.error) &&
+            ReadRequiredString(arguments, "content", content, result.error, true)) {
+            result.success = true;
+            result.command = "write " + value + " " + content;
+        }
+    } else if (call.name == "edit_file") {
+        std::string old_text;
+        std::string new_text;
+        if (ReadRequiredString(arguments, "path", value, result.error) &&
+            ReadRequiredString(arguments, "old_text", old_text, result.error) &&
+            ReadRequiredString(arguments, "new_text", new_text, result.error, true)) {
+            result.success = true;
+            result.command = "edit " + value + " " + old_text + " => " + new_text;
+        }
+    } else if (call.name == "shell_command") {
+        if (ReadRequiredString(arguments, "command", value, result.error)) {
+            result.success = true;
+            result.command = "shell " + value;
+        }
+    } else if (call.name == "list_files") {
+        if (arguments.contains("path")) {
+            if (ReadRequiredString(arguments, "path", value, result.error)) {
+                result.success = true;
+                result.command = "list " + value;
+            }
+        } else {
+            result.success = true;
+            result.command = "list";
+        }
+    } else if (call.name == "get_working_directory") {
+        result.success = true;
+        result.command = "pwd";
+    } else if (call.name == "web_search") {
+        if (ReadRequiredString(arguments, "query", value, result.error)) {
+            result.success = true;
+            result.command = "web search " + value;
+        }
+    } else {
+        result.error = "Unsupported AI tool: " + call.name;
+    }
+
+    return result;
+}
+
+std::string FormatToolResult(const devops::tools::ToolResult& result) {
+    if (result.success) {
+        return result.output.empty() ? "Tool completed with no output." : result.output;
+    }
+    return "Tool failed: " + result.error;
+}
+
 }  // namespace
 
 namespace devops::agent {
 
-Agent::Agent() {
+Agent::Agent() : Agent(nullptr) {}
+
+Agent::Agent(std::shared_ptr<const llm::LlmClient> llm_client)
+    : llm_client_(std::move(llm_client)) {
+    if (llm_client_ == nullptr) {
+        llm_client_ = std::make_shared<llm::DeepSeekClient>(
+            llm::ReadDeepSeekConfigFromEnvironment(),
+            std::make_shared<tools::CurlHttpClient>());
+    }
+
     const auto tasks = storage_.LoadHistory();
     int max_task_id = 0;
 
@@ -124,6 +310,100 @@ Task Agent::CreateTask(const std::string& input) {
     return task;
 }
 
+tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
+    tools::ToolResult result;
+    if (llm_client_ == nullptr) {
+        result.error = "LLM client is not configured.";
+        return result;
+    }
+
+    llm::LlmRequest request;
+    std::vector<llm::LlmToolCall> tool_calls;
+    std::size_t next_tool_call_index = 0;
+    int completed_rounds = 0;
+    bool approve_pending_tool = false;
+
+    const auto pending = pending_llm_executions_.find(task.id);
+    if (pending != pending_llm_executions_.end()) {
+        if (!permission_approved) {
+            result.need_permission = true;
+            result.permission_request = task.permission_request;
+            result.error = task.error;
+            return result;
+        }
+
+        request = pending->second.request;
+        tool_calls = pending->second.tool_calls;
+        next_tool_call_index = pending->second.next_tool_call_index;
+        completed_rounds = pending->second.completed_rounds;
+        approve_pending_tool = true;
+        pending_llm_executions_.erase(pending);
+    } else {
+        request = BuildLlmRequest(context_.GetMessages(), task);
+    }
+
+    while (true) {
+        while (next_tool_call_index < tool_calls.size()) {
+            const auto& call = tool_calls[next_tool_call_index];
+            const auto command = BuildLlmToolCommand(call);
+
+            if (!command.success) {
+                request.messages.push_back({llm::LlmRole::Tool,
+                                            "Tool request rejected: " + command.error,
+                                            call.name, call.id});
+                task.steps.push_back("AI tool rejected: " + call.name + " (" + command.error + ")");
+                ++next_tool_call_index;
+                approve_pending_tool = false;
+                continue;
+            }
+
+            const auto tool_result =
+                tool_dispatcher_.Execute(command.command, approve_pending_tool);
+            approve_pending_tool = false;
+            if (tool_result.need_permission) {
+                pending_llm_executions_[task.id] = {
+                    request, tool_calls, next_tool_call_index, completed_rounds};
+                return tool_result;
+            }
+
+            request.messages.push_back(
+                {llm::LlmRole::Tool, FormatToolResult(tool_result), call.name, call.id});
+            task.steps.push_back("Tool executed: " + call.name + " (" + command.command + ")");
+            logger_.LogToolExecution(task.id, tool_result.tool_name.empty() ? call.name : tool_result.tool_name,
+                                     command.command, tool_result.duration_ms);
+            ++next_tool_call_index;
+        }
+
+        if (completed_rounds >= kMaxLlmRounds) {
+            result.error = "AI tool-call limit reached (8 rounds).";
+            return result;
+        }
+
+        ++completed_rounds;
+        const auto llm_response = llm_client_->Complete(request);
+        if (!llm_response.success) {
+            result.error = "AI request failed: " + llm_response.error;
+            return result;
+        }
+
+        if (llm_response.tool_calls.empty()) {
+            if (llm_response.content.empty()) {
+                result.error = "AI returned neither a final answer nor a tool call.";
+                return result;
+            }
+
+            result.success = true;
+            result.output = llm_response.content;
+            return result;
+        }
+
+        request.messages.push_back(
+            {llm::LlmRole::Assistant, llm_response.content, "", "", llm_response.tool_calls});
+        tool_calls = llm_response.tool_calls;
+        next_tool_call_index = 0;
+    }
+}
+
 Task Agent::RunTask(Task task, bool permission_approved) {
     logger_.LogStateChange(task.id, ToString((task.status)), "planning");
     task.status = TaskStatus::Planning;
@@ -152,7 +432,8 @@ Task Agent::RunTask(Task task, bool permission_approved) {
 
     if (input == "help") {
         task.result =
-            "Commands: help, read <file>, write <file> <text>, "
+            "Enter a natural-language coding task when DeepSeek is configured, or use commands: "
+            "help, read <file>, write <file> <text>, "
             "edit <file> <old> => <new>, shell <command>, history, "
             "history <task-id>, history clear, context, context clear, "
             "replay <task-id>, rerun <task-id>, web search <query>, "
@@ -201,7 +482,8 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             }
         }
     } else {
-        const auto result = tool_dispatcher_.Execute(input, permission_approved);
+        const auto result = IsDirectCommand(input) ? tool_dispatcher_.Execute(input, permission_approved)
+                                                    : ExecuteLlmTask(task, permission_approved);
 
         if (result.need_permission) {
             task.status = TaskStatus::NeedPermission;
@@ -254,6 +536,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
 }
 
 Task Agent::DenyPermission(Task task) {
+    pending_llm_executions_.erase(task.id);
     const std::string previous_status = ToString(task.status);
     task.status = TaskStatus::Failed;
     task.need_permission = false;

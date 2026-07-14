@@ -49,9 +49,13 @@ export DASHSCOPE_WEB_SEARCH_RETRIES=1
 
 ## AI 接口框架
 
-项目提供独立的 `LlmClient` 接口和 `DeepSeekClient` 实现，当前用于建立模型
-对话与 Tool Calls 的稳定边界；它尚未改变现有命令路由或权限策略。未来 Agent
-收到模型工具调用后，仍必须回到 `ToolDispatcher` 和 `PermissionManager`。
+项目提供独立的 `LlmClient` 接口和 `DeepSeekClient` 实现。配置 API Key 后，非固定
+命令格式的自然语言任务会由 Agent 发送给模型。模型可选择读取、写入、编辑文件，执行
+Shell 命令，列出目录、查看工作目录或进行网页搜索；每次工具执行仍由
+`ToolDispatcher` 和 `PermissionManager` 处理，写入、编辑和危险命令不会绕过确认。
+
+Agent 最多执行 8 轮“模型请求 → 工具调用 → 工具结果回传”，之后必须给出最终回答。
+`read <file>`、`shell <command>`、`history` 等固定命令保持原有直接路由，不会请求模型。
 
 DeepSeek 配置放在仓库外：
 
