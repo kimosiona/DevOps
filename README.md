@@ -64,7 +64,13 @@ DeepSeek 配置放在仓库外：
 export DEEPSEEK_API_KEY="你的 DeepSeek API Key"
 export DEEPSEEK_MODEL="deepseek-chat" # 可选
 export DEEPSEEK_API_ENDPOINT="https://api.deepseek.com/chat/completions" # 可选
+export DEEPSEEK_TIMEOUT_SECONDS=45 # 可选，范围 5～120
+export DEEPSEEK_RETRIES=1 # 可选，额外重试次数，范围 0～3
 ```
+
+DeepSeek 默认单次请求最多等待 45 秒。超时、连接失败、HTTP 429 和 5xx 会额外重试
+1 次；工具结果在回传模型前单条最多保留 8000 个字符，避免复杂任务持续读取文件后令
+请求上下文过大。
 
 百炼搜索默认每次请求最多等待 45 秒，遇到超时、连接失败、HTTP 429 或 5xx 时重试
 1 次。超时可配置为 5～120 秒，额外重试次数可配置为 0～3。请求会启用
