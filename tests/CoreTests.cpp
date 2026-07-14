@@ -988,6 +988,41 @@ int main(int argc, char* argv[]) {
     Check(irrelevant_tool_llm->requests.size() == 3,
           "mutation tasks should reject a final answer after an irrelevant tool call");
 
+    auto safe_shell_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse safe_shell_response;
+    safe_shell_response.success = true;
+    safe_shell_response.tool_calls.push_back(
+        {"call-agent-ls", "shell_command", R"json({"command":"ls"})json"});
+    devops::llm::LlmResponse safe_shell_final_response;
+    safe_shell_final_response.success = true;
+    safe_shell_final_response.content = "Listed the project files.";
+    safe_shell_llm->responses = {safe_shell_response, safe_shell_final_response};
+
+    devops::agent::Agent safe_shell_agent(safe_shell_llm);
+    auto safe_shell_task = safe_shell_agent.CreateTask("List the project files.");
+    safe_shell_task = safe_shell_agent.RunTask(safe_shell_task);
+    Check(safe_shell_task.status == TaskStatus::Done,
+          "AI safe shell commands should follow PermissionManager auto-approval");
+    Check(safe_shell_llm->requests.size() == 2,
+          "AI safe shell commands should return their result to the model");
+
+    auto dangerous_shell_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse dangerous_shell_response;
+    dangerous_shell_response.success = true;
+    dangerous_shell_response.tool_calls.push_back(
+        {"call-agent-rm", "shell_command", R"json({"command":"rm -rf ai-shell-test"})json"});
+    dangerous_shell_llm->responses = {dangerous_shell_response};
+
+    devops::agent::Agent dangerous_shell_agent(dangerous_shell_llm);
+    auto dangerous_shell_task = dangerous_shell_agent.CreateTask("Remove ai-shell-test.");
+    dangerous_shell_task = dangerous_shell_agent.RunTask(dangerous_shell_task);
+    Check(dangerous_shell_task.status == TaskStatus::NeedPermission,
+          "AI dangerous shell commands should wait for PermissionManager approval");
+    Check(dangerous_shell_task.permission_request.action == "shell_exec" &&
+              dangerous_shell_task.permission_request.risk_level ==
+                  devops::permission::RiskLevel::High,
+          "AI shell permission requests should preserve PermissionManager classification");
+
     auto permission_agent_llm = std::make_shared<FakeLlmClient>();
     devops::llm::LlmResponse write_request_response;
     write_request_response.success = true;
