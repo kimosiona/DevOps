@@ -3,11 +3,21 @@ stages:
 
 build_project:
   stage: build
-  image: gcc:14
+  image:
+    name: gcc:14
+    # Prefer the current image, then use a cached copy when the registry is unavailable.
+    pull_policy: [always, if-not-present]
+
+  # Image pulls happen before before_script; retry the whole job for transient Runner failures.
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - script_failure
 
   before_script:
-    - apt-get update
-    - apt-get install -y cmake ninja-build libcurl4-openssl-dev nlohmann-json3-dev
+    - apt-get update -o Acquire::Retries=3
+    - apt-get install -y --no-install-recommends cmake ninja-build libcurl4-openssl-dev nlohmann-json3-dev
 
   script:
     - cmake -S . -B build -G Ninja
