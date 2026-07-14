@@ -33,6 +33,7 @@ namespace Color {
 
     inline bool EnableVirtualTerminalColors() {
 #ifdef _WIN32
+        SetConsoleCP(CP_UTF8);
         SetConsoleOutputCP(CP_UTF8);
 
         const HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);

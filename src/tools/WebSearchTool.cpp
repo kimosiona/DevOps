@@ -65,7 +65,7 @@ WebSearchTool::WebSearchTool() {
         }
 
         provider_ = std::make_shared<BailianWebSearchProvider>(
-            api_key, std::make_shared<CurlHttpClient>(20), endpoint, model);
+            api_key, std::make_shared<CurlHttpClient>(60), endpoint, model);
         return;
     }
 
