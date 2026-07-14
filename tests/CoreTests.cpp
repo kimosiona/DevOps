@@ -12,6 +12,7 @@
 #include "agent/Agent.h"
 #include "agent/Task.h"
 #include "context/ContextManager.h"
+#include "llm/DeepSeekClient.h"
 #include "mcp/McpClient.h"
 #include "permission/PermissionManager.h"
 #include "permission/RiskLevel.h"
@@ -720,6 +721,70 @@ int main(int argc, char* argv[]) {
     Check(no_match_web_command.success, "web search command with no matches should succeed");
     Check(no_match_web_command.output.find("No matching results.") != std::string::npos,
           "web search command should explain when no results match");
+
+    auto deepseek_http_client = std::make_shared<FakeHttpClient>();
+    deepseek_http_client->response.transport_success = true;
+    deepseek_http_client->response.status_code = 200;
+    deepseek_http_client->response.body = R"json({
+        "model": "deepseek-chat",
+        "choices": [{
+            "message": {"role": "assistant", "content": "Use CMake to configure the project."},
+            "finish_reason": "stop"
+        }],
+        "usage": {"prompt_tokens": 11, "completion_tokens": 8, "total_tokens": 19}
+    })json";
+    devops::llm::DeepSeekConfig deepseek_config;
+    deepseek_config.api_key = "deepseek-test-key";
+    deepseek_config.endpoint = "https://deepseek.test/chat/completions";
+    deepseek_config.model = "deepseek-chat";
+    devops::llm::DeepSeekClient deepseek_client(deepseek_config, deepseek_http_client);
+
+    devops::llm::LlmRequest llm_request;
+    llm_request.messages.push_back({devops::llm::LlmRole::System,
+                                    "You are a coding assistant.", "", ""});
+    llm_request.messages.push_back({devops::llm::LlmRole::User,
+                                    "How do I build this project?", "", ""});
+    llm_request.tools.push_back({"read_file", "Read a local file.",
+                                 R"json({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})json"});
+    const auto deepseek_response = deepseek_client.Complete(llm_request);
+    Check(deepseek_response.success, "DeepSeek client should parse a successful completion");
+    Check(deepseek_response.content.find("CMake") != std::string::npos,
+          "DeepSeek client should return assistant content");
+    Check(deepseek_response.total_tokens == 19,
+          "DeepSeek client should return usage information");
+    Check(deepseek_http_client->last_url == "https://deepseek.test/chat/completions",
+          "DeepSeek client should use the configured endpoint");
+    Check(deepseek_http_client->last_body.find("\"tool_choice\":\"auto\"") != std::string::npos,
+          "DeepSeek client should advertise supplied tools");
+
+    deepseek_http_client->response.body = R"json({
+        "model": "deepseek-chat",
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                    "id": "call-read-1",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": "{\"path\":\"README.md\"}"}
+                }]
+            },
+            "finish_reason": "tool_calls"
+        }]
+    })json";
+    const auto tool_call_response = deepseek_client.Complete(llm_request);
+    Check(tool_call_response.success && tool_call_response.tool_calls.size() == 1,
+          "DeepSeek client should parse a tool call response");
+    Check(tool_call_response.tool_calls[0].name == "read_file",
+          "DeepSeek client should preserve the requested tool name");
+
+    devops::llm::DeepSeekConfig missing_key_config;
+    missing_key_config.api_key.clear();
+    devops::llm::DeepSeekClient missing_key_client(missing_key_config, deepseek_http_client);
+    const auto missing_key_response = missing_key_client.Complete(llm_request);
+    Check(!missing_key_response.success &&
+              missing_key_response.error == "DEEPSEEK_API_KEY is not configured.",
+          "DeepSeek client should reject a missing API key before sending a request");
 
     devops::agent::Agent help_agent;
     auto help_task = help_agent.CreateTask("help");

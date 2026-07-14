@@ -179,6 +179,25 @@ skill web_search <query>
 （默认 1 次，范围 0～3 次）。可重试错误包括连接/超时错误、HTTP 429 和 5xx；
 鉴权和请求参数错误不会重试。
 
+## LLM Client
+
+`LlmClient` 是模型推理的 Provider 无关边界。`DeepSeekClient` 通过现有
+`HttpClient` 调用 Chat Completions API，支持普通 assistant 回复和模型返回的
+function tool calls。
+
+```text
+LlmRequest(messages, tools)
+-> DeepSeekClient
+-> DeepSeek Chat Completions
+-> LlmResponse(content, tool_calls, usage)
+```
+
+`LlmToolCall.arguments_json` 是模型提供的未信任输入。未来 Agent 必须先校验
+参数，再回到 `ToolDispatcher -> PermissionManager`，不能直接执行。
+
+配置仅从进程环境读取：`DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、
+`DEEPSEEK_API_ENDPOINT`。不得把 API Key 写入配置文件、任务历史或日志。
+
 ## Context
 
 ```text

@@ -47,6 +47,20 @@ export DASHSCOPE_WEB_SEARCH_TIMEOUT_SECONDS=45
 export DASHSCOPE_WEB_SEARCH_RETRIES=1
 ```
 
+## AI 接口框架
+
+项目提供独立的 `LlmClient` 接口和 `DeepSeekClient` 实现，当前用于建立模型
+对话与 Tool Calls 的稳定边界；它尚未改变现有命令路由或权限策略。未来 Agent
+收到模型工具调用后，仍必须回到 `ToolDispatcher` 和 `PermissionManager`。
+
+DeepSeek 配置放在仓库外：
+
+```bash
+export DEEPSEEK_API_KEY="你的 DeepSeek API Key"
+export DEEPSEEK_MODEL="deepseek-chat" # 可选
+export DEEPSEEK_API_ENDPOINT="https://api.deepseek.com/chat/completions" # 可选
+```
+
 百炼搜索默认每次请求最多等待 45 秒，遇到超时、连接失败、HTTP 429 或 5xx 时重试
 1 次。超时可配置为 5～120 秒，额外重试次数可配置为 0～3。请求会启用
 `forced_search`，减少模型未执行联网检索而返回 0 条来源的情况。
