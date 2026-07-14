@@ -2,15 +2,16 @@
 
 #include <string>
 #include <vector>
-#include "tui/TuiViewModel.h"
+
 #include "tui/TuiTheme.h"
+#include "tui/TuiViewModel.h"
 
 namespace devops::tui {
 
 using RenderLines = std::vector<std::string>;
 
 class TuiRenderer {
-public:
+   public:
     explicit TuiRenderer(const TuiTheme& theme = TuiTheme());
 
     // 主入口：把 ViewModel 渲染成行数组
@@ -18,7 +19,7 @@ public:
 
     int GetTerminalWidth() const;
 
-private:
+   private:
     TuiTheme theme_;
 
     RenderLines RenderProjectPanel(const ProjectView& project) const;
@@ -28,10 +29,7 @@ private:
     RenderLines RenderInputPanel(const std::string& input) const;
     RenderLines RenderDiffPanel(const std::string& diff) const;
 
-    // 工具函数
     std::string Truncate(const std::string& text, size_t max_width) const;
-    std::string PadRight(const std::string& text, size_t width) const;
-    std::string Center(const std::string& text, size_t width) const;
     std::string Repeat(char ch, size_t count) const;
 };
 
