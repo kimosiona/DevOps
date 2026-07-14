@@ -3,23 +3,12 @@ stages:
 
 build_project:
   stage: build
-  image:
-    name: gcc:14
-    # Prefer the current image, then use a cached copy when the registry is unavailable.
-    pull_policy: [always, if-not-present]
-
-  # Image pulls happen before before_script; retry the whole job for transient Runner failures.
-  retry:
-    max: 2
-    when:
-      - runner_system_failure
-      - script_failure
-
-  before_script:
-    - apt-get update -o Acquire::Retries=3
-    - apt-get install -y --no-install-recommends cmake ninja-build libcurl4-openssl-dev nlohmann-json3-dev
+  tags:
+    - mac-shell
+  variables:
+    CMAKE_PREFIX_PATH: "/opt/homebrew"
 
   script:
-    - cmake -S . -B build -G Ninja
+    - cmake -S . -B build
     - cmake --build build
     - ctest --test-dir build --output-on-failure
