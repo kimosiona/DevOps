@@ -7,11 +7,18 @@ namespace devops::llm {
 
 enum class LlmRole { System, User, Assistant, Tool };
 
+struct LlmToolCall {
+    std::string id;
+    std::string name;
+    std::string arguments_json;
+};
+
 struct LlmMessage {
     LlmRole role = LlmRole::User;
     std::string content;
     std::string name;
     std::string tool_call_id;
+    std::vector<LlmToolCall> tool_calls;
 };
 
 // `parameters_json` must be a JSON Schema object.  Keeping it as text means
@@ -20,12 +27,6 @@ struct LlmToolDefinition {
     std::string name;
     std::string description;
     std::string parameters_json;
-};
-
-struct LlmToolCall {
-    std::string id;
-    std::string name;
-    std::string arguments_json;
 };
 
 struct LlmRequest {

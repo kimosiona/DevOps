@@ -86,6 +86,28 @@ class FakeHttpClient final : public devops::tools::HttpClient {
     }
 };
 
+class FakeLlmClient final : public devops::llm::LlmClient {
+   public:
+    std::vector<devops::llm::LlmResponse> responses;
+    mutable std::vector<devops::llm::LlmRequest> requests;
+
+    std::string Name() const override {
+        return "fake";
+    }
+
+    devops::llm::LlmResponse Complete(const devops::llm::LlmRequest& request) const override {
+        requests.push_back(request);
+        const std::size_t response_index = requests.size() - 1;
+        if (response_index < responses.size()) {
+            return responses[response_index];
+        }
+
+        devops::llm::LlmResponse response;
+        response.error = "Fake LLM has no configured response.";
+        return response;
+    }
+};
+
 void UseMockWebSearchForTests() {
 #ifdef _WIN32
     _putenv_s("WEB_SEARCH_PROVIDER", "mock");
@@ -777,6 +799,98 @@ int main(int argc, char* argv[]) {
           "DeepSeek client should parse a tool call response");
     Check(tool_call_response.tool_calls[0].name == "read_file",
           "DeepSeek client should preserve the requested tool name");
+
+    devops::llm::LlmRequest tool_result_request = llm_request;
+    tool_result_request.messages.push_back({devops::llm::LlmRole::Assistant, "", "", "",
+                                            tool_call_response.tool_calls});
+    tool_result_request.messages.push_back(
+        {devops::llm::LlmRole::Tool, "README content", "read_file", "call-read-1"});
+    deepseek_http_client->response.body = R"json({
+        "model": "deepseek-chat",
+        "choices": [{
+            "message": {"role": "assistant", "content": "I read the file."},
+            "finish_reason": "stop"
+        }]
+    })json";
+    const auto tool_result_response = deepseek_client.Complete(tool_result_request);
+    Check(tool_result_response.success,
+          "DeepSeek client should send assistant tool calls and tool results");
+    Check(deepseek_http_client->last_body.find("\"tool_calls\"") != std::string::npos,
+          "DeepSeek requests should include assistant tool calls");
+    Check(deepseek_http_client->last_body.find("\"tool_call_id\":\"call-read-1\"") !=
+              std::string::npos,
+          "DeepSeek requests should include the matching tool call id");
+
+    auto fake_agent_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse read_request_response;
+    read_request_response.success = true;
+    read_request_response.tool_calls.push_back(
+        {"call-agent-read", "read_file", R"json({"path":"flow.txt"})json"});
+    devops::llm::LlmResponse final_agent_response;
+    final_agent_response.success = true;
+    final_agent_response.content = "The file contains goodbye world.";
+    fake_agent_llm->responses = {read_request_response, final_agent_response};
+
+    devops::agent::Agent ai_agent(fake_agent_llm);
+    auto ai_task = ai_agent.CreateTask("Read flow.txt and summarize it.");
+    ai_task = ai_agent.RunTask(ai_task);
+    Check(ai_task.status == TaskStatus::Done,
+          "AI agent should finish after the model returns a final answer");
+    Check(ai_task.result == "The file contains goodbye world.",
+          "AI agent should return the model final answer");
+    Check(fake_agent_llm->requests.size() == 2,
+          "AI agent should call the model again after executing a tool");
+    if (!fake_agent_llm->requests.empty()) {
+        const auto has_read_file = std::any_of(
+            fake_agent_llm->requests.front().tools.begin(), fake_agent_llm->requests.front().tools.end(),
+            [](const devops::llm::LlmToolDefinition& tool) { return tool.name == "read_file"; });
+        const auto has_write_file = std::any_of(
+            fake_agent_llm->requests.front().tools.begin(), fake_agent_llm->requests.front().tools.end(),
+            [](const devops::llm::LlmToolDefinition& tool) { return tool.name == "write_file"; });
+        Check(has_read_file && has_write_file,
+              "AI agent should provide file tool schemas to the model");
+    }
+    if (fake_agent_llm->requests.size() == 2) {
+        Check(fake_agent_llm->requests[1].messages.back().role == devops::llm::LlmRole::Tool,
+              "AI agent should return the tool result to the model");
+        Check(fake_agent_llm->requests[1].messages.back().tool_call_id == "call-agent-read",
+              "AI agent should preserve the tool call id when returning a result");
+    }
+
+    auto permission_agent_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse write_request_response;
+    write_request_response.success = true;
+    write_request_response.tool_calls.push_back(
+        {"call-agent-write", "write_file", R"json({"path":"ai-agent-test.txt","content":"created by AI"})json"});
+    devops::llm::LlmResponse final_write_response;
+    final_write_response.success = true;
+    final_write_response.content = "The file was created.";
+    permission_agent_llm->responses = {write_request_response, final_write_response};
+
+    devops::agent::Agent permission_agent(permission_agent_llm);
+    auto permission_task = permission_agent.CreateTask("Create ai-agent-test.txt.");
+    permission_task = permission_agent.RunTask(permission_task);
+    Check(permission_task.status == TaskStatus::NeedPermission,
+          "AI file writes should wait for user permission");
+    if (!permission_agent_llm->requests.empty()) {
+        const auto has_mutation_constraint = std::any_of(
+            permission_agent_llm->requests.front().messages.begin(),
+            permission_agent_llm->requests.front().messages.end(),
+            [](const devops::llm::LlmMessage& message) {
+                return message.role == devops::llm::LlmRole::System &&
+                       message.content.find("may change local state") != std::string::npos;
+            });
+        Check(has_mutation_constraint,
+              "AI file changes should add a tool-use constraint to the model request");
+    }
+    permission_task = permission_agent.RunTask(permission_task, true);
+    Check(permission_task.status == TaskStatus::Done,
+          "AI task should resume after the user approves its tool call");
+    Check(permission_task.error.empty(),
+          "successful permission resume should clear the previous permission error");
+    Check(ReadTextFile("ai-agent-test.txt") == "created by AI",
+          "approved AI file writes should use the existing ToolDispatcher");
+    fs::remove("ai-agent-test.txt", error_code);
 
     devops::llm::DeepSeekConfig missing_key_config;
     missing_key_config.api_key.clear();

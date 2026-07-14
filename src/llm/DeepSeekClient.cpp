@@ -126,6 +126,20 @@ LlmResponse DeepSeekClient::Complete(const LlmRequest& request) const {
         if (!message.tool_call_id.empty()) {
             item["tool_call_id"] = message.tool_call_id;
         }
+        if (!message.tool_calls.empty()) {
+            item["tool_calls"] = nlohmann::json::array();
+            for (const auto& call : message.tool_calls) {
+                nlohmann::json function = {
+                    {"name", call.name},
+                    {"arguments", call.arguments_json},
+                };
+                item["tool_calls"].push_back({
+                    {"id", call.id},
+                    {"type", "function"},
+                    {"function", std::move(function)},
+                });
+            }
+        }
         body["messages"].push_back(std::move(item));
     }
 
