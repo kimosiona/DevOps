@@ -256,6 +256,7 @@ devops::llm::LlmRequest BuildLlmRequest(
 struct LlmToolCommand {
     bool success = false;
     std::string command;
+    std::string target;
     std::string error;
 };
 
@@ -295,6 +296,7 @@ LlmToolCommand BuildLlmToolCommand(const devops::llm::LlmToolCall& call) {
         if (ReadRequiredString(arguments, "path", value, result.error)) {
             result.success = true;
             result.command = "read " + value;
+            result.target = value;
         }
     } else if (call.name == "write_file") {
         std::string content;
@@ -302,6 +304,7 @@ LlmToolCommand BuildLlmToolCommand(const devops::llm::LlmToolCall& call) {
             ReadRequiredString(arguments, "content", content, result.error, true)) {
             result.success = true;
             result.command = "write " + value + " " + content;
+            result.target = value;
         }
     } else if (call.name == "edit_file") {
         std::string old_text;
@@ -311,34 +314,58 @@ LlmToolCommand BuildLlmToolCommand(const devops::llm::LlmToolCall& call) {
             ReadRequiredString(arguments, "new_text", new_text, result.error, true)) {
             result.success = true;
             result.command = "edit " + value + " " + old_text + " => " + new_text;
+            result.target = value;
         }
     } else if (call.name == "shell_command") {
         if (ReadRequiredString(arguments, "command", value, result.error)) {
             result.success = true;
             result.command = "shell " + value;
+            result.target = value;
         }
     } else if (call.name == "list_files") {
         if (arguments.contains("path")) {
             if (ReadRequiredString(arguments, "path", value, result.error)) {
                 result.success = true;
                 result.command = "list " + value;
+                result.target = value;
             }
         } else {
             result.success = true;
             result.command = "list";
+            result.target = ".";
         }
     } else if (call.name == "get_working_directory") {
         result.success = true;
         result.command = "pwd";
+        result.target = ".";
     } else if (call.name == "web_search") {
         if (ReadRequiredString(arguments, "query", value, result.error)) {
             result.success = true;
             result.command = "web search " + value;
+            result.target = value;
         }
     } else {
         result.error = "Unsupported AI tool: " + call.name;
     }
 
+    return result;
+}
+
+bool RequiresExplicitAiApproval(const std::string& tool_name) {
+    return tool_name == "write_file" || tool_name == "edit_file" ||
+           tool_name == "shell_command";
+}
+
+devops::tools::ToolResult BuildAiPermissionResult(
+    const devops::llm::LlmToolCall& call, const LlmToolCommand& command) {
+    devops::tools::ToolResult result;
+    result.need_permission = true;
+    result.permission_request.action = "ai_" + call.name;
+    result.permission_request.target = command.target;
+    result.permission_request.risk_level = devops::permission::RiskLevel::High;
+    result.permission_request.reason =
+        "AI requested a local change. Review and approve this tool call before it runs.";
+    result.error = "Waiting for user approval of AI tool: " + call.name;
     return result;
 }
 
@@ -466,6 +493,12 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
                 ++next_tool_call_index;
                 approve_pending_tool = false;
                 continue;
+            }
+
+            if (RequiresExplicitAiApproval(call.name) && !approve_pending_tool) {
+                pending_llm_executions_[task.id] = {
+                    request, tool_calls, next_tool_call_index, completed_rounds};
+                return BuildAiPermissionResult(call, command);
             }
 
             const auto tool_result =
