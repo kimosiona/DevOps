@@ -3,6 +3,15 @@ stages:
   - test
   - deploy
 
+workflow:
+  rules:
+    # Keep one pipeline for a branch with an open merge request: the MR pipeline.
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+
 default:
   tags:
     - mac-shell
@@ -15,13 +24,6 @@ build_project:
   script:
     - cmake -S . -B build
     - cmake --build build
-  artifacts:
-    name: "devops-${CI_COMMIT_REF_SLUG}-${CI_COMMIT_SHORT_SHA}"
-    expire_in: 1 week
-    paths:
-      - build/devops_app
-      - build/devops_tests
-      - build/mcp_test_server
 
 test_project:
   stage: test
@@ -36,16 +38,19 @@ test_project:
 deploy_local:
   stage: deploy
   needs:
-    - job: build_project
-      artifacts: true
     - job: test_project
       artifacts: false
   resource_group: local-runner-deployment
   environment:
     name: "local-runner/${CI_COMMIT_REF_SLUG}"
   script:
-    - chmod +x build/devops_app scripts/deploy-local.sh
-    - scripts/deploy-local.sh build/devops_app "/tmp/devops_app/${CI_PROJECT_PATH_SLUG}" "${CI_COMMIT_SHA}"
+    # Build locally after CTest instead of downloading a cross-job artifact.
+    # The GitLab coordinator on this project intermittently returns 403 for
+    # artifact downloads even though the shell runner itself is authenticated.
+    - cmake -S . -B build-deploy
+    - cmake --build build-deploy --target devops_app
+    - chmod +x build-deploy/devops_app scripts/deploy-local.sh
+    - scripts/deploy-local.sh build-deploy/devops_app "/tmp/devops_app/${CI_PROJECT_PATH_SLUG}" "${CI_COMMIT_SHA}"
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       when: on_success
