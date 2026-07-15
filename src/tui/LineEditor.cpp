@@ -1,12 +1,11 @@
 #include "tui/LineEditor.h"
 
+#include <csignal>
 #include <cstdio>
-#include <cwchar>
 #include <iostream>
 #include <utility>
 
 #ifdef _WIN32
-#include <conio.h>
 #include <io.h>
 #include <windows.h>
 #else
@@ -17,21 +16,46 @@
 
 namespace {
 
-enum class InputKind { Text, Enter, Backspace, Tab, Cancel, EndOfInput, Ignore };
+enum class InputKind { Text, Submit, Newline, Backspace, Tab, Cancel, EndOfInput, Ignore };
 
 struct InputEvent {
     InputKind kind = InputKind::Ignore;
     std::string text;
 };
 
+constexpr const char* kContinuationPrompt = "...> ";
+
 void RedrawLine(const std::string& prompt, const std::string& line) {
     std::cout << "\r\033[2K" << prompt << line << std::flush;
+}
+
+void RedrawCurrentLine(const std::string& prompt, const std::string& input) {
+    const std::size_t line_break = input.find_last_of('\n');
+    if (line_break == std::string::npos) {
+        RedrawLine(prompt, input);
+        return;
+    }
+    RedrawLine(kContinuationPrompt, input.substr(line_break + 1));
 }
 
 #ifdef _WIN32
 
 bool IsInteractiveInput() {
     return _isatty(_fileno(stdin)) != 0;
+}
+
+bool CanReadConsoleEvents() {
+    const HANDLE input_handle = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD console_mode = 0;
+    return input_handle != INVALID_HANDLE_VALUE && input_handle != nullptr &&
+           GetConsoleMode(input_handle, &console_mode) != 0;
+}
+
+bool IsControlPressed(const KEY_EVENT_RECORD& key_event) {
+    const bool recorded_control =
+        (key_event.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) != 0;
+    const bool physical_control = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    return recorded_control || physical_control;
 }
 
 std::string WideToUtf8(const wchar_t* characters, int count) {
@@ -47,44 +71,69 @@ std::string WideToUtf8(const wchar_t* characters, int count) {
 }
 
 InputEvent ReadInputEvent() {
-    const wint_t character = _getwch();
-    if (character == WEOF) {
-        return {InputKind::EndOfInput, {}};
-    }
-    if (character == 0 || character == 0xE0) {
-        (void)_getwch();
-        return {InputKind::Ignore, {}};
-    }
-    if (character == L'\r' || character == L'\n') {
-        return {InputKind::Enter, {}};
-    }
-    if (character == L'\b' || character == 0x7F) {
-        return {InputKind::Backspace, {}};
-    }
-    if (character == L'\t') {
-        return {InputKind::Tab, {}};
-    }
-    if (character == 3) {
-        return {InputKind::Cancel, {}};
-    }
-    if (character == 4 || character == 26) {
-        return {InputKind::EndOfInput, {}};
-    }
-    if (character < 0x20) {
-        return {InputKind::Ignore, {}};
-    }
+    static wchar_t pending_high_surrogate = L'\0';
+    const HANDLE input_handle = GetStdHandle(STD_INPUT_HANDLE);
 
-    wchar_t wide_characters[2] = {static_cast<wchar_t>(character), L'\0'};
-    int count = 1;
-    if (character >= 0xD800 && character <= 0xDBFF) {
-        const wint_t low_surrogate = _getwch();
-        if (low_surrogate < 0xDC00 || low_surrogate > 0xDFFF) {
+    while (true) {
+        INPUT_RECORD input_record{};
+        DWORD records_read = 0;
+        if (ReadConsoleInputW(input_handle, &input_record, 1, &records_read) == 0 ||
+            records_read == 0) {
+            return {InputKind::EndOfInput, {}};
+        }
+        if (input_record.EventType != KEY_EVENT || !input_record.Event.KeyEvent.bKeyDown) {
+            continue;
+        }
+
+        const KEY_EVENT_RECORD& key_event = input_record.Event.KeyEvent;
+        const bool control_pressed = IsControlPressed(key_event);
+        const wchar_t character = key_event.uChar.UnicodeChar;
+
+        if (control_pressed && key_event.wVirtualKeyCode == 'C') {
+            std::raise(SIGINT);
             return {InputKind::Ignore, {}};
         }
-        wide_characters[1] = static_cast<wchar_t>(low_surrogate);
-        count = 2;
+        if (key_event.wVirtualKeyCode == VK_RETURN) {
+            return {control_pressed || character == L'\n' ? InputKind::Newline
+                                                           : InputKind::Submit,
+                    {}};
+        }
+        if ((control_pressed && key_event.wVirtualKeyCode == 'J') || character == L'\n') {
+            return {InputKind::Newline, {}};
+        }
+        if (key_event.wVirtualKeyCode == VK_ESCAPE) {
+            return {InputKind::Cancel, {}};
+        }
+        if (key_event.wVirtualKeyCode == VK_BACK) {
+            return {InputKind::Backspace, {}};
+        }
+        if (key_event.wVirtualKeyCode == VK_TAB) {
+            return {InputKind::Tab, {}};
+        }
+
+        if (character == 4 || character == 26) {
+            return {InputKind::EndOfInput, {}};
+        }
+        if (character < 0x20) {
+            return {InputKind::Ignore, {}};
+        }
+
+        if (character >= 0xD800 && character <= 0xDBFF) {
+            pending_high_surrogate = character;
+            return {InputKind::Ignore, {}};
+        }
+        if (character >= 0xDC00 && character <= 0xDFFF) {
+            if (pending_high_surrogate == L'\0') {
+                return {InputKind::Ignore, {}};
+            }
+            const wchar_t wide_characters[2] = {pending_high_surrogate, character};
+            pending_high_surrogate = L'\0';
+            return {InputKind::Text, WideToUtf8(wide_characters, 2)};
+        }
+
+        pending_high_surrogate = L'\0';
+        return {InputKind::Text, WideToUtf8(&character, 1)};
     }
-    return {InputKind::Text, WideToUtf8(wide_characters, count)};
 }
 
 #else
@@ -123,24 +172,41 @@ class RawTerminalMode {
     bool active_ = false;
 };
 
-void ConsumeEscapeSequence() {
-    for (int index = 0; index < 8; ++index) {
+bool ConsumeEscapeSequence() {
+    fd_set descriptors;
+    FD_ZERO(&descriptors);
+    FD_SET(STDIN_FILENO, &descriptors);
+    timeval timeout{0, 10000};
+    if (select(STDIN_FILENO + 1, &descriptors, nullptr, nullptr, &timeout) <= 0) {
+        return false;
+    }
+
+    unsigned char character = 0;
+    if (read(STDIN_FILENO, &character, 1) != 1) {
+        return false;
+    }
+    if (character != '[' && character != 'O') {
+        return true;
+    }
+
+    for (int index = 0; index < 7; ++index) {
         fd_set descriptors;
         FD_ZERO(&descriptors);
         FD_SET(STDIN_FILENO, &descriptors);
         timeval timeout{0, 10000};
         if (select(STDIN_FILENO + 1, &descriptors, nullptr, nullptr, &timeout) <= 0) {
-            return;
+            return true;
         }
 
-        unsigned char character = 0;
+        character = 0;
         if (read(STDIN_FILENO, &character, 1) != 1) {
-            return;
+            return true;
         }
         if (character >= 0x40 && character <= 0x7E) {
-            return;
+            return true;
         }
     }
+    return true;
 }
 
 InputEvent ReadInputEvent() {
@@ -148,8 +214,11 @@ InputEvent ReadInputEvent() {
     if (read(STDIN_FILENO, &character, 1) != 1) {
         return {InputKind::EndOfInput, {}};
     }
-    if (character == '\r' || character == '\n') {
-        return {InputKind::Enter, {}};
+    if (character == '\r') {
+        return {InputKind::Submit, {}};
+    }
+    if (character == '\n') {
+        return {InputKind::Newline, {}};
     }
     if (character == '\b' || character == 0x7F) {
         return {InputKind::Backspace, {}};
@@ -158,14 +227,14 @@ InputEvent ReadInputEvent() {
         return {InputKind::Tab, {}};
     }
     if (character == 3) {
-        return {InputKind::Cancel, {}};
+        std::raise(SIGINT);
+        return {InputKind::Ignore, {}};
     }
     if (character == 4) {
         return {InputKind::EndOfInput, {}};
     }
     if (character == 0x1B) {
-        ConsumeEscapeSequence();
-        return {InputKind::Ignore, {}};
+        return {ConsumeEscapeSequence() ? InputKind::Ignore : InputKind::Cancel, {}};
     }
     if (character < 0x20) {
         return {InputKind::Ignore, {}};
@@ -181,6 +250,10 @@ namespace devops::tui {
 
 LineEditor::LineEditor(CompletionCallback completion_callback)
     : completion_callback_(std::move(completion_callback)) {}
+
+void LineEditor::InsertNewline(std::string& value) {
+    value.push_back('\n');
+}
 
 bool LineEditor::EraseLastUtf8Character(std::string& value) {
     if (value.empty()) {
@@ -200,7 +273,8 @@ CompletionResult LineEditor::CompleteCommand(const std::string& line,
                                              const CompletionCallback& completion_callback) {
     CompletionResult result;
     result.line = line;
-    if (line.empty() || line.find_first_of(" \t") != std::string::npos || !completion_callback) {
+    if (line.empty() || line.find_first_of(" \t\n\r") != std::string::npos ||
+        !completion_callback) {
         return result;
     }
 
@@ -222,7 +296,15 @@ std::optional<std::string> LineEditor::ReadLine(const std::string& prompt) const
         return line;
     }
 
-#ifndef _WIN32
+#ifdef _WIN32
+    if (!CanReadConsoleEvents()) {
+        std::string line;
+        if (!std::getline(std::cin, line)) {
+            return std::nullopt;
+        }
+        return line;
+    }
+#else
     RawTerminalMode terminal_mode;
     if (!terminal_mode.IsActive()) {
         std::string line;
@@ -241,30 +323,42 @@ std::optional<std::string> LineEditor::ReadLine(const std::string& prompt) const
                 line += event.text;
                 std::cout << event.text << std::flush;
                 break;
-            case InputKind::Backspace:
+            case InputKind::Backspace: {
+                const bool removes_line_break = !line.empty() && line.back() == '\n';
                 if (EraseLastUtf8Character(line)) {
-                    RedrawLine(prompt, line);
+                    if (removes_line_break) {
+                        std::cout << "\r\033[2K\033[1A";
+                    }
+                    RedrawCurrentLine(prompt, line);
                 }
                 break;
+            }
             case InputKind::Tab: {
+                if (line.find('\n') != std::string::npos) {
+                    break;
+                }
                 CompletionResult completion = CompleteCommand(line, completion_callback_);
                 if (completion.changed) {
                     line = std::move(completion.line);
-                    RedrawLine(prompt, line);
+                    RedrawCurrentLine(prompt, line);
                 } else if (completion.matches.size() > 1) {
                     std::cout << '\n';
                     for (const auto& match : completion.matches) {
                         std::cout << "  " << match << '\n';
                     }
-                    RedrawLine(prompt, line);
+                    RedrawCurrentLine(prompt, line);
                 }
                 break;
             }
-            case InputKind::Enter:
+            case InputKind::Newline:
+                InsertNewline(line);
+                std::cout << '\n' << kContinuationPrompt << std::flush;
+                break;
+            case InputKind::Submit:
                 std::cout << '\n';
                 return line;
             case InputKind::Cancel:
-                std::cout << "^C\n";
+                std::cout << '\n';
                 return std::string{};
             case InputKind::EndOfInput:
                 if (line.empty()) {

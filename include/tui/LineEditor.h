@@ -21,6 +21,7 @@ class LineEditor {
 
     std::optional<std::string> ReadLine(const std::string& prompt) const;
 
+    static void InsertNewline(std::string& value);
     static bool EraseLastUtf8Character(std::string& value);
     static CompletionResult CompleteCommand(const std::string& line,
                                             const CompletionCallback& completion_callback);

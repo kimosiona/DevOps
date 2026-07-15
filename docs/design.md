@@ -23,6 +23,9 @@
 职责：
 
 - 读取用户输入。
+- 使用一个 UTF-8 缓冲区保存完整的多行输入；`Enter` 提交，Windows 下
+  `Ctrl+Enter` 换行，Linux 和不传递组合键状态的终端使用 `Ctrl+J` 换行。
+- `Esc` 取消当前输入，`Ctrl+C` 保留终端原有的中断行为。
 - 展示任务状态。
 - 展示工具输出。
 - 展示最终结果。
@@ -57,6 +60,10 @@
 
 - FileReadTool。
 - FileWriteTool。
+- `ToolDispatcher` 将 `write` 路径后的全部内容原样交给 `FileWriteTool`，
+  保留直接命令和 AI `write_file` 调用中的换行。
+- AI `edit_file` 的 `path`、`old_text` 和 `new_text` 使用结构化参数直接调用
+  `ToolDispatcher::ExecuteEdit`，避免多行内容或 ` => ` 被命令字符串解析破坏。
 - ShellTool。
 - WebSearchTool。
 

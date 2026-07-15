@@ -14,13 +14,14 @@ class ToolDispatcher {
    public:
     ToolDispatcher();
     ToolResult Execute(const std::string& input, bool permission_approved = false);
+    ToolResult ExecuteEdit(const std::string& path, const std::string& old_text,
+                           const std::string& new_text,
+                           bool permission_approved = false) const;
 
    private:
     ToolResult ExecuteRead(const std::string& path, bool permission_approved = false) const;
     ToolResult ExecuteWrite(const std::string& path, const std::string& content,
                             bool permission_approved = false) const;
-    ToolResult ExecuteEdit(const std::string& path, const std::string& old_text,
-                           const std::string& new_text, bool permission_approved = false) const;
     ToolResult ExecuteShell(const std::string& command, bool permission_approved = false);
     ToolResult ExecuteDiff(const std::string& path = "") const;
 

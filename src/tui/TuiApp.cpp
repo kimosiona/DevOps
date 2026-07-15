@@ -360,6 +360,9 @@ void TuiApp::PrintWelcome() const {
         << "    read  write  edit  shell  list  pwd  web  ci  skill  history  context  replay  mcp  "
            "help  exit\n"
         << Color::Reset;
+    std::cout << Color::Gray
+              << "    Enter: submit  Ctrl+Enter/Ctrl+J: newline  Esc: cancel input\n"
+              << Color::Reset;
 
     try {
         storage::Storage storage;
@@ -382,6 +385,9 @@ void TuiApp::PrintWelcome() const {
 
 void TuiApp::PrintHelp() const {
     std::cout << "\n" << Color::Bold << "Commands:" << Color::Reset << "\n";
+    std::cout << Color::Gray
+              << "  Input: Enter submits; Ctrl+Enter or Ctrl+J inserts a newline; Esc cancels.\n"
+              << Color::Reset;
     std::cout << "  " << Color::Green << "help" << Color::Reset << "              Show this help\n";
     std::cout << "  " << Color::Green << "read <path>" << Color::Reset << "       Read a file\n";
     std::cout << "  " << Color::Green << "write <path> <text>" << Color::Reset
