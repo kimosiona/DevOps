@@ -377,13 +377,17 @@ std::vector<std::string> BuildRuntimeLines(const devops::tui::TuiDashboardViewMo
 
 std::vector<std::string> BuildPermissionLines(
     const devops::tui::PermissionPromptView& permission) {
-    return {
+    std::vector<std::string> lines = {
         "action: " + permission.request.action,
         "target: " + permission.request.target,
         "risk: " + devops::permission::ToString(permission.request.risk_level),
         "reason: " + permission.request.reason,
         "approve with y/yes; anything else denies",
     };
+    if (!permission.diff.empty()) {
+        lines.insert(lines.end() - 1, "review the proposed diff above before approval");
+    }
+    return lines;
 }
 
 bool IsPanelBottom(const std::string& line) {
@@ -426,7 +430,7 @@ ThemeSection DetectHeader(const std::string& line) {
     if (line.find("+ DIFF ") == 0) {
         return ThemeSection::Diff;
     }
-    if (line.find("+ CI DIAGNOSIS ") == 0) {
+    if (line.find("+ CI DIAGNOSIS ") == 0 || line.find("+ RED2GREEN CI RESCUE ") == 0) {
         return ThemeSection::Diagnostics;
     }
     if (line.find("+ PERMISSION REQUIRED ") == 0) {
@@ -650,7 +654,7 @@ DashboardFrame TerminalDashboard::Render(const TuiDashboardViewModel& view_model
                                    view_model.diagnostics.title);
         diagnostic_lines.insert(diagnostic_lines.end(), view_model.diagnostics.findings.begin(),
                                 view_model.diagnostics.findings.end());
-        AppendPanel(frame, MakePanel("CI DIAGNOSIS", diagnostic_lines, width,
+        AppendPanel(frame, MakePanel(view_model.diagnostics.heading, diagnostic_lines, width,
                                      view_model.scroll_offset));
     }
 

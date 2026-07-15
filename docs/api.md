@@ -31,6 +31,7 @@ ToolResult
 - success: bool
 - output: string
 - error: string
+- proposed_diff: string
 - metadata: object
 ```
 
@@ -42,6 +43,8 @@ ToolDispatcher
 - supports: read <path>, write <path> <text>
 - supports: edit <path> <old> => <new>
 - supports: shell <command>, run <command>, history, replay <task-id>
+- supports: ci diagnose <log>, ci diagnose gitlab <job-id>
+- supports: ci rescue latest [branch], ci rescue gitlab <job-id>
 - calls PermissionManager before executing concrete tools
 ```
 
@@ -212,6 +215,44 @@ Artifact/Cache、磁盘空间、平台工具链、缺少依赖、CMake 配置、
 包含稳定的 finding code、严重级别、根因、证据索引、可重试判断和建议操作。引擎不得读取
 文件、执行命令或访问网络；新的证据来源必须在 Controller 层收集后再构造
 `CiDiagnosisRequest`。
+
+### Red2Green CI Rescue
+
+`CiRescuePlanner` 是无副作用的修复规划边界：
+
+```text
+CiRescueWorkspace
+- gitlab_ci_path: string
+- gitlab_ci_content: string
+- cmake_content: string
+- build_directory: string
+
+CiRescuePlan
+- summary: string
+- steps: list<CiRescueStep>
+- repair: optional<CiRepairProposal>
+```
+
+完整控制流：
+
+```text
+ci rescue latest [branch]
+-> PermissionManager(gitlab_ci_read)
+-> GitLabCiEvidenceCollector::FindLatestFailedJob
+-> GitLabCiEvidenceCollector::Collect
+-> RuleBasedCiDiagnosisEngine
+-> CiRescuePlanner::CreatePlan
+-> ToolResult.proposed_diff
+-> PermissionManager(ci_rescue_apply)
+-> FileEditTool（仅确定性修复）
+-> ShellTool(cmake configure/build + ctest)
+-> verification report
+```
+
+`FindLatestFailedJob` 查询项目失败 Job，可按分支过滤，并跳过 `allow_failure=true` 的记录。
+当前 repair recipe 仅处理 `.gitlab-ci.yml` 中唯一出现的 CMake 目标名拼写错误。规划器不读取
+文件、不访问网络、不执行命令；Controller 只有获得第二次确认后才能修改工作区并执行验证。
+流程不会创建 Commit 或 Push。
 
 ## LLM Client
 

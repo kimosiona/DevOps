@@ -37,6 +37,26 @@ struct GitLabCiEvidenceResult {
     std::string error;
 };
 
+struct GitLabFailedJobRequest {
+    std::string branch;
+    std::size_t max_jobs = 20;
+};
+
+struct GitLabFailedJob {
+    std::string job_id;
+    std::string name;
+    std::string stage;
+    std::string branch;
+    std::string pipeline_id;
+    std::string web_url;
+};
+
+struct GitLabFailedJobResult {
+    bool success = false;
+    GitLabFailedJob job;
+    std::string error;
+};
+
 // The collector owns GitLab HTTP protocol details only. It does not diagnose
 // evidence, mutate a pipeline, or make permission decisions; callers must
 // perform those steps before invoking Collect.
@@ -46,6 +66,7 @@ class GitLabCiEvidenceCollector {
                               std::shared_ptr<const tools::HttpClient> http_client);
 
     std::string ValidateConfiguration() const;
+    GitLabFailedJobResult FindLatestFailedJob(const GitLabFailedJobRequest& request = {}) const;
     GitLabCiEvidenceResult Collect(const GitLabCiEvidenceRequest& request) const;
 
    private:

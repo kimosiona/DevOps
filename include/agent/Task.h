@@ -27,6 +27,7 @@ struct Task {
     std::vector<std::string> steps;  // store the steps into logs
     bool need_permission = false;
     permission::PermissionRequest permission_request;
+    std::string proposed_diff;
 };
 
 }  // namespace devops::agent

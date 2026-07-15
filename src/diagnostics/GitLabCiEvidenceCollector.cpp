@@ -1,5 +1,6 @@
 #include "diagnostics/GitLabCiEvidenceCollector.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
@@ -189,6 +190,68 @@ tools::HttpResponse GitLabCiEvidenceCollector::GetWithRetries(const std::string&
         std::this_thread::sleep_for(std::chrono::milliseconds(250 * (1L << attempt)));
     }
     return response;
+}
+
+GitLabFailedJobResult GitLabCiEvidenceCollector::FindLatestFailedJob(
+    const GitLabFailedJobRequest& request) const {
+    GitLabFailedJobResult result;
+    const std::string configuration_error = ValidateConfiguration();
+    if (!configuration_error.empty()) {
+        result.error = configuration_error;
+        return result;
+    }
+
+    const std::size_t max_jobs = std::clamp<std::size_t>(request.max_jobs, 1, 100);
+    const std::string path = "/projects/" + PercentEncode(config_.project_id) +
+                             "/jobs?scope%5B%5D=failed&per_page=" + std::to_string(max_jobs);
+    const auto response = GetWithRetries(path);
+    if (!IsSuccessful(response)) {
+        result.error = BuildRequestError("failed jobs", response);
+        return result;
+    }
+
+    try {
+        const nlohmann::json document = nlohmann::json::parse(response.body);
+        if (!document.is_array()) {
+            result.error = "GitLab failed jobs response is not a JSON array.";
+            return result;
+        }
+
+        for (const auto& job : document) {
+            if (!job.is_object() || job.value("status", std::string()) != "failed" ||
+                job.value("allow_failure", false)) {
+                continue;
+            }
+            const std::string branch = job.value("ref", std::string());
+            if (!request.branch.empty() && branch != request.branch) {
+                continue;
+            }
+
+            result.job.job_id = JsonIdentifier(job, "id");
+            if (result.job.job_id.empty()) {
+                continue;
+            }
+            result.job.name = job.value("name", std::string());
+            result.job.stage = job.value("stage", std::string());
+            result.job.branch = branch;
+            result.job.web_url = job.value("web_url", std::string());
+            if (job.contains("pipeline") && job["pipeline"].is_object()) {
+                result.job.pipeline_id = JsonIdentifier(job["pipeline"], "id");
+            }
+            result.success = true;
+            return result;
+        }
+    } catch (const nlohmann::json::exception& exception) {
+        result.error = BuildParseError("failed jobs", exception);
+        return result;
+    }
+
+    result.error = "No non-allowed failed GitLab job was found";
+    if (!request.branch.empty()) {
+        result.error += " for branch '" + request.branch + "'";
+    }
+    result.error += ".";
+    return result;
 }
 
 GitLabCiEvidenceResult GitLabCiEvidenceCollector::Collect(
