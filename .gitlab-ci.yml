@@ -5,11 +5,12 @@ stages:
 
 workflow:
   rules:
-    # Keep one pipeline for a branch with an open merge request: the MR pipeline.
+    # This GitLab instance creates a second MR pipeline that rejects this
+    # configuration, while the branch pipeline already performs build and test.
+    # Keep exactly one validation pipeline for every source-branch commit.
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_TAG'
-    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
       when: never
+    - if: '$CI_COMMIT_TAG'
     - if: '$CI_COMMIT_BRANCH'
 
 default:

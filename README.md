@@ -106,8 +106,9 @@ build_project -> test_project -> deploy_local
   跨 Job artifact，因此不会受 GitLab artifact 下载授权失败影响；产物部署到 Runner 的
   `/tmp/devops_app/$CI_PROJECT_PATH_SLUG`，并保留按 Commit SHA 划分的 release。
 
-当分支已有 Merge Request 时，CI 只保留对应的 Merge Request Pipeline，避免同时创建一条
-重复的 branch pipeline；合入默认分支后仍会自动执行 build、test 和 deploy。
+当分支已有 Merge Request 时，CI 保留 source branch pipeline 作为唯一的校验结果，并跳过
+该 GitLab 实例会额外创建且可能报配置错误的 merge-request pipeline；合入默认分支后仍会
+自动执行 build、test 和 deploy。
 
 本地验证部署脚本：
 
