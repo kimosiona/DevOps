@@ -13,6 +13,7 @@
 #include "agent/Task.h"
 #include "context/ContextManager.h"
 #include "diagnostics/CiDiagnosis.h"
+#include "diagnostics/GitLabCiEvidenceCollector.h"
 #include "diagnostics/RuleBasedCiDiagnosisEngine.h"
 #include "llm/DeepSeekClient.h"
 #include "mcp/McpClient.h"
@@ -72,16 +73,25 @@ std::string EscapeJson(const std::string& value) {
 class FakeHttpClient final : public devops::tools::HttpClient {
    public:
     devops::tools::HttpResponse response;
+    std::vector<devops::tools::HttpResponse> get_responses;
     std::vector<devops::tools::HttpResponse> post_responses;
+    mutable std::size_t get_calls = 0;
     mutable std::size_t post_calls = 0;
     mutable std::string last_url;
+    mutable std::vector<std::string> get_urls;
     mutable std::vector<std::string> last_headers;
     mutable std::string last_body;
 
     devops::tools::HttpResponse Get(const std::string& url,
                                     const std::vector<std::string>& headers) const override {
         last_url = url;
+        get_urls.push_back(url);
         last_headers = headers;
+        ++get_calls;
+        if (!get_responses.empty()) {
+            const std::size_t index = std::min(get_calls - 1, get_responses.size() - 1);
+            return get_responses[index];
+        }
         return response;
     }
 
@@ -413,6 +423,101 @@ int main(int argc, char* argv[]) {
               formatted_diagnosis.find("Evidence: #1(job_log)") != std::string::npos,
           "CI diagnosis formatter should preserve status, codes, and evidence references");
 
+    devops::diagnostics::CiDiagnosisRequest expanded_rules_request;
+    expanded_rules_request.evidence.push_back(
+        {"job_log",
+         "This GitLab CI configuration is invalid: jobs config should be a hash\n"
+         "ERROR: could not download artifacts: coordinator 403 Forbidden\n"
+         "WARNING: failed to extract cache\n"
+         "fatal: No space left on device\n"
+         "xcrun: error: invalid active developer path\n"
+         "ERROR: Job failed: exit status 1",
+         "GET /projects/42/jobs/99/trace", 1, false});
+    const auto expanded_rules_diagnosis = diagnosis_engine.Diagnose(expanded_rules_request);
+    const auto has_finding = [&expanded_rules_diagnosis](const std::string& code) {
+        return std::any_of(expanded_rules_diagnosis.findings.begin(),
+                           expanded_rules_diagnosis.findings.end(),
+                           [&code](const devops::diagnostics::CiFinding& finding) {
+                               return finding.code == code;
+                           });
+    };
+    Check(has_finding("gitlab_ci_yaml_invalid") && has_finding("gitlab_artifact_access_failed") &&
+              has_finding("gitlab_cache_failed") && has_finding("disk_exhausted") &&
+              has_finding("platform_toolchain_mismatch"),
+          "expanded CI rules should cover YAML, artifact, cache, disk, and platform failures");
+
+    auto gitlab_http = std::make_shared<FakeHttpClient>();
+    gitlab_http->get_responses = {
+        {true, false, 200,
+         R"({"id":42,"status":"failed","ref":"main","commit":{"id":"abc123"},"pipeline":{"id":77},"web_url":"https://gitlab.example/jobs/42"})",
+         ""},
+        {true, false, 200, "Running with gitlab-runner\nERROR: No space left on device\n", ""},
+        {true, false, 200,
+         R"({"id":77,"status":"failed","web_url":"https://gitlab.example/pipelines/77"})", ""},
+    };
+    devops::diagnostics::GitLabCiConfig gitlab_config;
+    gitlab_config.api_url = "https://gitlab.example/api/v4";
+    gitlab_config.project_id = "group/project";
+    gitlab_config.token = "test-token";
+    gitlab_config.authorization_header = "PRIVATE-TOKEN";
+    devops::diagnostics::GitLabCiEvidenceCollector gitlab_collector(gitlab_config, gitlab_http);
+    Check(gitlab_collector.ValidateConfiguration().empty(),
+          "GitLab evidence collector should accept complete explicit configuration");
+    const auto gitlab_evidence = gitlab_collector.Collect({"42", 1024});
+    Check(gitlab_evidence.success &&
+              gitlab_evidence.diagnosis_request.target.provider ==
+                  devops::diagnostics::CiProvider::GitLab &&
+              gitlab_evidence.diagnosis_request.target.pipeline_id == "77" &&
+              gitlab_evidence.diagnosis_request.target.job_id == "42" &&
+              gitlab_evidence.diagnosis_request.target.pipeline_url ==
+                  "https://gitlab.example/pipelines/77" &&
+              gitlab_evidence.diagnosis_request.evidence.size() == 3,
+          "GitLab evidence collector should combine job metadata, trace, and pipeline metadata");
+    Check(gitlab_http->get_urls.size() == 3 &&
+              gitlab_http->get_urls.front().find("projects/group%2Fproject/jobs/42") !=
+                  std::string::npos &&
+              std::find(gitlab_http->last_headers.begin(), gitlab_http->last_headers.end(),
+                        "PRIVATE-TOKEN: test-token") != gitlab_http->last_headers.end(),
+          "GitLab collector should encode project paths and send the configured authorization "
+          "header");
+    const auto collected_diagnosis = diagnosis_engine.Diagnose(gitlab_evidence.diagnosis_request);
+    const std::string collected_report = devops::diagnostics::FormatCiDiagnosisReport(
+        collected_diagnosis, gitlab_evidence.diagnosis_request);
+    Check(std::any_of(collected_diagnosis.findings.begin(), collected_diagnosis.findings.end(),
+                      [](const devops::diagnostics::CiFinding& finding) {
+                          return finding.code == "disk_exhausted";
+                      }),
+          "GitLab-collected job traces should flow through the deterministic diagnosis engine");
+    Check(collected_report.find("Provider: GitLab") != std::string::npos &&
+              collected_report.find("Pipeline: 77") != std::string::npos &&
+              collected_report.find("Job: 42") != std::string::npos,
+          "formatted GitLab diagnoses should expose traceable pipeline and job identifiers");
+
+    auto partial_gitlab_http = std::make_shared<FakeHttpClient>();
+    partial_gitlab_http->get_responses = {
+        {true, false, 200, R"({"id":42,"status":"failed","pipeline":{"id":77}})", ""},
+        {true, false, 200, "ERROR: Job failed: exit status 1\n", ""},
+        {true, false, 403, "{\"message\":\"403 Forbidden\"}", ""},
+    };
+    devops::diagnostics::GitLabCiEvidenceCollector partial_gitlab_collector(gitlab_config,
+                                                                            partial_gitlab_http);
+    const auto partial_gitlab_evidence = partial_gitlab_collector.Collect({"42", 1024});
+    const auto partial_gitlab_report =
+        diagnosis_engine.Diagnose(partial_gitlab_evidence.diagnosis_request);
+    Check(partial_gitlab_evidence.success && !partial_gitlab_evidence.warnings.empty() &&
+              !partial_gitlab_evidence.diagnosis_request.evidence.empty() &&
+              partial_gitlab_evidence.diagnosis_request.evidence.back().truncated &&
+              !partial_gitlab_report.complete,
+          "missing GitLab pipeline metadata should preserve partial evidence and mark diagnosis "
+          "incomplete");
+
+    devops::diagnostics::GitLabCiConfig incomplete_gitlab_config;
+    devops::diagnostics::GitLabCiEvidenceCollector incomplete_gitlab_collector(
+        incomplete_gitlab_config, gitlab_http);
+    Check(
+        !incomplete_gitlab_collector.ValidateConfiguration().empty(),
+        "GitLab evidence collector should reject incomplete configuration before making requests");
+
     devops::tools::ToolDispatcher dispatcher;
 
     {
@@ -427,8 +532,12 @@ int main(int argc, char* argv[]) {
           "ci diagnose should read a job log and return a structured report");
     const auto missing_ci_argument = dispatcher.Execute("ci diagnose");
     Check(!missing_ci_argument.success &&
-              missing_ci_argument.error == "Usage: ci diagnose <job-log-file>",
+              missing_ci_argument.error.find("ci diagnose <job-log-file>") != std::string::npos,
           "ci diagnose should reject a missing log path with usage guidance");
+    const auto missing_gitlab_ci_argument = dispatcher.Execute("ci diagnose gitlab");
+    Check(!missing_gitlab_ci_argument.success &&
+              missing_gitlab_ci_argument.error == "Usage: ci diagnose gitlab <job-id>",
+          "GitLab CI diagnosis should reject a missing job ID with usage guidance");
     const auto missing_ci_log = dispatcher.Execute("ci diagnose missing-ci-job.log");
     Check(!missing_ci_log.success && missing_ci_log.error.find("File does not exist") !=
                                          std::string::npos,

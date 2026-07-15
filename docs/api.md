@@ -191,12 +191,27 @@ ci diagnose <job-log-file>
 -> CiDiagnosisRequest
 -> RuleBasedCiDiagnosisEngine
 -> CiDiagnosisReport
+
+ci diagnose gitlab <job-id>
+-> ToolDispatcher
+-> PermissionManager(gitlab_ci_read)
+-> GitLabCiEvidenceCollector
+-> Job metadata + Pipeline metadata + Job trace
+-> CiDiagnosisRequest
+-> RuleBasedCiDiagnosisEngine
+-> CiDiagnosisReport
 ```
 
-`RuleBasedCiDiagnosisEngine` 首批规则覆盖 Docker 镜像拉取、Runner/tag 不匹配、网络失败、
-缺少依赖、CMake 配置、编译/链接和 CTest 失败。报告包含稳定的 finding code、严重级别、
-根因、证据索引、可重试判断和建议操作。引擎不得读取文件、执行命令或访问网络；新的证据
-来源（例如 GitLab API）必须在 Controller 层收集后再构造 `CiDiagnosisRequest`。
+`GitLabCiEvidenceCollector` 是 Controller 层的只读证据采集器。它通过 `GITLAB_API_URL`、
+`GITLAB_PROJECT_ID`、`GITLAB_TOKEN` 配置，或在 GitLab Job 内回退到 `CI_API_V4_URL`、
+`CI_PROJECT_ID`、`CI_JOB_TOKEN`；令牌不会出现在返回值或报告中。Trace 缺失或超出上限时，
+证据会标记为不完整。
+
+`RuleBasedCiDiagnosisEngine` 覆盖 Docker 镜像拉取、Runner/tag 不匹配、网络、GitLab YAML、
+Artifact/Cache、磁盘空间、平台工具链、缺少依赖、CMake 配置、编译/链接和 CTest 失败。报告
+包含稳定的 finding code、严重级别、根因、证据索引、可重试判断和建议操作。引擎不得读取
+文件、执行命令或访问网络；新的证据来源必须在 Controller 层收集后再构造
+`CiDiagnosisRequest`。
 
 ## LLM Client
 

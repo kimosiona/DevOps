@@ -110,6 +110,80 @@ std::vector<DiagnosisRule> BuildRules() {
             true,
         },
         {
+            "gitlab_ci_yaml_invalid",
+            FindingSeverity::Error,
+            "GitLab CI configuration is invalid",
+            "GitLab rejected the pipeline configuration before a job could execute.",
+            {"this gitlab ci configuration is invalid", "yaml invalid", "invalid yaml",
+             "included file does not have valid yaml syntax", "pipeline cannot be run",
+             "jobs config should be a hash", "jobs: config should be a hash"},
+            {"Validate .gitlab-ci.yml and every included YAML file before retrying the pipeline.",
+             "Check GitLab rules, needs, stage names, and YAML indentation near the first error.",
+             "Use the GitLab CI Lint view or the repository CI smoke YAML check locally."},
+            false,
+        },
+        {
+            "gitlab_artifact_access_failed",
+            FindingSeverity::Error,
+            "GitLab artifact download or authorization failed",
+            "A job could not retrieve a required artifact, often because it is missing or the "
+            "runner was denied access.",
+            {"could not download artifacts", "unable to download artifacts",
+             "failed to download artifacts", "artifacts download failed",
+             "failed to extract artifacts", "coordinator 403 forbidden"},
+            {"Verify the upstream job completed successfully and produced the requested artifact "
+             "path.",
+             "Check needs/dependencies and artifact expiration before making a downstream job "
+             "depend on it.",
+             "For shell runners, rebuild the required target in the downstream job when artifact "
+             "authorization is unavailable."},
+            false,
+        },
+        {
+            "gitlab_cache_failed",
+            FindingSeverity::Warning,
+            "GitLab cache restore or upload failed",
+            "The cache was unavailable or corrupt; the job may be slower or fail if it relied on "
+            "cached dependencies.",
+            {"failed to extract cache", "failed to pull cache", "failed to download cache",
+             "failed to save cache", "failed to upload cache"},
+            {"Retry once if the cache backend had a transient error.",
+             "Clear or version the cache key when cached files are incompatible or corrupt.",
+             "Keep the build independent of cache contents by installing required dependencies "
+             "explicitly."},
+            true,
+        },
+        {
+            "disk_exhausted",
+            FindingSeverity::Critical,
+            "Runner disk space is exhausted",
+            "The runner could not create or write a required file because its filesystem or quota "
+            "is full.",
+            {"no space left on device", "disk quota exceeded", "enospc", "write error: no space"},
+            {"Free runner disk space and remove stale build directories, caches, Docker images, or "
+             "artifacts.",
+             "Add workspace cleanup and cache retention limits before retrying the job.",
+             "Increase the runner disk allocation if cleanup cannot keep up with the build "
+             "output."},
+            false,
+        },
+        {
+            "platform_toolchain_mismatch",
+            FindingSeverity::Error,
+            "Runner compiler toolchain does not match the project configuration",
+            "The job selected a compiler, SDK, or linker that is unavailable or incompatible on "
+            "this runner platform.",
+            {"xcrun: error", "invalid active developer path", "sdk 'macosx' cannot be located",
+             "cl.exe is not recognized", "error msb8020",
+             "unknown argument: '-fuse-ld=gold'", "library not found for -lstdc++"},
+            {"Inspect the runner OS, compiler version, SDK, and CMake generator used by the "
+             "failing job.",
+             "Keep platform-specific compiler and linker flags behind CMake platform checks.",
+             "Reproduce with the same toolchain locally or assign the job to a compatible runner "
+             "tag."},
+            false,
+        },
+        {
             "missing_dependency",
             FindingSeverity::Error,
             "Build dependency is missing",
@@ -358,6 +432,24 @@ std::string FormatCiDiagnosisReport(const CiDiagnosisReport& report,
                                     const CiDiagnosisRequest& request) {
     std::ostringstream output;
     output << "=== CI Diagnosis ===\n";
+    if (request.target.provider == CiProvider::GitLab) {
+        output << "Provider: GitLab\n";
+        if (!request.target.pipeline_id.empty()) {
+            output << "Pipeline: " << request.target.pipeline_id << "\n";
+        }
+        if (!request.target.job_id.empty()) {
+            output << "Job: " << request.target.job_id << "\n";
+        }
+        if (!request.target.branch.empty()) {
+            output << "Branch: " << request.target.branch << "\n";
+        }
+        if (!request.target.commit_sha.empty()) {
+            output << "Commit: " << request.target.commit_sha << "\n";
+        }
+        if (!request.target.pipeline_url.empty()) {
+            output << "URL: " << request.target.pipeline_url << "\n";
+        }
+    }
     output << "Status: " << ToString(report.status) << "\n";
     output << "Summary: " << report.summary << "\n";
     output << "Complete: " << (report.complete ? "yes" : "no") << "\n";

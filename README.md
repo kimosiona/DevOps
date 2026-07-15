@@ -23,7 +23,7 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 - Web Search 支持 Mock 和百炼 Provider，并包含超时与重试。
 - MCP 支持服务列表、工具发现和调用；本地 `demo` Server 可稳定演示。
 - History、Replay、Rerun、Context 和结构化执行日志可用。
-- GitLab CI 使用独立的 Build、Test、Deploy 阶段；构建产物通过 artifact 传递，
+- GitLab CI 使用独立的 Build、Test、Deploy 阶段；每个 Job 使用独立构建目录，
   默认分支和 Tag 自动部署，功能分支可手动部署。
 
 ## Next Milestone
@@ -48,10 +48,11 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 
 ### 2. CI Diagnosis
 
-首版已经实现。将 GitLab Job 日志保存为文本文件后运行：
+离线日志和 GitLab API 两种证据来源均已支持：
 
 ```text
 ci diagnose job.log
+ci diagnose gitlab <job-id>
 ```
 
 命令会给出：
@@ -59,7 +60,10 @@ ci diagnose job.log
 - 失败摘要和运行状态；
 - 根因、严重级别和对应证据；
 - 可重试判断和下一步建议；
-- 首批规则覆盖 Docker 拉取、Runner/tag、网络超时、缺少依赖、编译和测试失败。
+- GitLab 模式会读取 Job 元数据、Pipeline 元数据和 Job Trace，并展示 Pipeline、Job、分支、
+  Commit 与 URL；Trace 或 Pipeline 元数据无法读取时会明确标注证据不完整。
+- 规则覆盖 Docker 拉取、Runner/tag、网络、GitLab YAML、Artifact/Cache、磁盘空间、
+  平台工具链、依赖、CMake、编译和 CTest 失败。
 
 统一接口：[include/diagnostics/CiDiagnosis.h](include/diagnostics/CiDiagnosis.h)。诊断引擎
 只能分析传入的 `CiEvidence`；收集日志、读取文件、执行 Shell 必须通过
@@ -67,8 +71,8 @@ ci diagnose job.log
 
 具体实现位于
 [include/diagnostics/RuleBasedCiDiagnosisEngine.h](include/diagnostics/RuleBasedCiDiagnosisEngine.h)。
-它是确定性、无网络、无副作用的规则引擎；当前命令读取本地日志，后续可以在不修改规则
-接口的前提下接入 GitLab API 或粘贴日志。
+它是确定性、无网络、无副作用的规则引擎；GitLab API 读取由独立的
+`GitLabCiEvidenceCollector` 完成，再把证据交给引擎。这样网络、权限和诊断规则彼此隔离。
 
 ## Requirements
 
@@ -119,6 +123,30 @@ scripts/deploy-local.sh build/devops_app /tmp/devops_app/local local-test
 Ansible 入口仍位于 `deploy/ansible/playbook.yml`。它现在会严格检查构建产物和部署结果，
 不再忽略复制失败；需要 Runner 预先安装 `ansible-playbook` 后再接入 CI Job。
 
+### GitLab CI Evidence Collection
+
+本地直接诊断远程 Job 时，令牌只从环境变量读取，绝不写入配置、历史或诊断报告：
+
+```bash
+export GITLAB_API_URL="https://gitlab.example.com/api/v4"
+export GITLAB_PROJECT_ID="group/project"  # 也可以是数值 Project ID
+export GITLAB_TOKEN="<read_api_or_project_access_token>"
+export GITLAB_CI_TIMEOUT_SECONDS=20        # 可选，5..120
+export GITLAB_CI_RETRIES=1                 # 可选，0..3
+./build/devops_app
+```
+
+随后运行：
+
+```text
+ci diagnose gitlab 12345
+```
+
+该命令是外部只读操作，仍会经过 `PermissionManager` 的显式确认。若程序运行在 GitLab Job
+中，`CI_API_V4_URL`、`CI_PROJECT_ID` 和 `CI_JOB_TOKEN` 可作为对应环境变量的后备值；本地
+模式优先使用 `GITLAB_*` 变量。没有网络或令牌时，继续使用 `ci diagnose <job-log-file>`
+进行完全离线诊断。
+
 基础演示命令：
 
 ```text
@@ -127,6 +155,7 @@ write demo-output.txt hello
 diff
 shell ls
 ci diagnose job.log
+ci diagnose gitlab 12345
 skill web_search CMake build
 mcp servers
 mcp tools

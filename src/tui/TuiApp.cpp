@@ -136,9 +136,7 @@ devops::tui::DiagnosticSummaryView BuildDiagnosticSummary(
     const devops::agent::Task& task) {
     devops::tui::DiagnosticSummaryView view;
     view.visible = true;
-    view.status = task.status == devops::agent::TaskStatus::Failed
-                      ? devops::tui::ViewStatus::Failed
-                      : devops::tui::ViewStatus::Done;
+    view.status = ToViewStatus(task.status);
 
     if (!task.error.empty()) {
         view.title = task.error;
@@ -412,7 +410,9 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Green << "web search <query>" << Color::Reset
               << " Search the web\n";
     std::cout << "  " << Color::Green << "ci diagnose <log>" << Color::Reset
-              << " Diagnose a GitLab CI job log\n";
+              << " Diagnose a local GitLab CI job log\n";
+    std::cout << "  " << Color::Green << "ci diagnose gitlab <job-id>" << Color::Reset
+              << " Collect and diagnose a GitLab job\n";
     std::cout << "  " << Color::Green << "mcp tools" << Color::Reset
               << "         List available MCP tools\n";
     std::cout << "  " << Color::Green << "mcp servers" << Color::Reset
@@ -434,6 +434,7 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "web search CMake build\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "ci diagnose job.log\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "ci diagnose gitlab 12345\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp servers\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp tools\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp call list_allowed_directories\n" << Color::Reset;
@@ -542,9 +543,9 @@ void TuiApp::PrintHelp(const std::string& command) const {
          {"web search CMake build", "web search MCP stdio transport"},
          {"web search"}},
         {"ci",
-         "ci diagnose <job-log-file>",
-         "Diagnoses common GitLab Runner, Docker, network, CMake, compiler, and CTest failures.",
-         {"ci diagnose job.log", "ci diagnose logs/gitlab-job.log"},
+         "ci diagnose <job-log-file> | ci diagnose gitlab <job-id>",
+         "Diagnoses local logs or collects GitLab Job/Pipeline/Trace evidence after approval.",
+         {"ci diagnose job.log", "ci diagnose logs/gitlab-job.log", "ci diagnose gitlab 12345"},
          {"ci diagnose"}},
         {"mcp",
          "mcp servers | mcp tools | mcp call <tool> [args]",
