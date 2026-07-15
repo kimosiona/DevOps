@@ -194,11 +194,9 @@ LlmResponse DeepSeekClient::Complete(const LlmRequest& request) const {
                          exception.what();
         return response;
     }
-    const tools::HttpResponse http_response =
-        http_client_->Post(config_.endpoint, headers, request_body);
     tools::HttpResponse http_response;
     for (long attempt = 0; attempt <= config_.retry_count; ++attempt) {
-        http_response = http_client_->Post(config_.endpoint, headers, body.dump());
+        http_response = http_client_->Post(config_.endpoint, headers, request_body);
         if ((http_response.transport_success && http_response.status_code >= 200 &&
              http_response.status_code < 300) ||
             !IsRetryableResponse(http_response) || attempt == config_.retry_count) {
