@@ -62,7 +62,9 @@ baseline is beyond the original milestone document:
   with `DEEPSEEK_TIMEOUT_SECONDS` and `DEEPSEEK_RETRIES`. Oversized individual
   tool results are truncated before being sent back to the model.
 - GitLab CI uses the project macOS shell runner tagged `mac-shell` and runs
-  CMake configure, build, and CTest.
+  CMake configure, build, and CTest. `deploy_local` rebuilds `devops_app` in
+  its own directory after tests rather than downloading a build artifact: this
+  avoids the GitLab artifact-download 403 seen on the local runner.
 - `ci diagnose <job-log-file>` reads evidence through `ToolDispatcher` and
   `PermissionManager`, then uses the side-effect-free
   `RuleBasedCiDiagnosisEngine`. Initial findings cover Docker image pulls,

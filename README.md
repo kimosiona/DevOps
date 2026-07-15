@@ -98,13 +98,17 @@ Pipeline 按以下顺序执行：
 build_project -> test_project -> deploy_local
 ```
 
-- `build_project` 只负责配置和编译，并保存 `devops_app`、测试程序和 MCP 测试服务，
-  artifact 保留一周。
+- `build_project` 负责配置和编译，尽早发现构建问题。
 - `test_project` 在独立的 `build-test` 目录重新构建测试目标并运行 CTest，避免
-  Shell Runner 工作目录和 artifact 下载状态互相影响。测试失败会直接令 Pipeline 失败。
+  Shell Runner 工作目录互相影响。测试失败会直接令 Pipeline 失败。
 - `deploy_local` 只有在 Build/Test 成功后才能运行。默认分支与 Tag 自动部署，其他分支
-  显示为可选的手动 Job；产物部署到 Runner 的
+  显示为可选的手动 Job。它会在自身的 `build-deploy` 目录重新构建 `devops_app`，不下载
+  跨 Job artifact，因此不会受 GitLab artifact 下载授权失败影响；产物部署到 Runner 的
   `/tmp/devops_app/$CI_PROJECT_PATH_SLUG`，并保留按 Commit SHA 划分的 release。
+
+当分支已有 Merge Request 时，CI 保留 source branch pipeline 作为唯一的校验结果，并跳过
+该 GitLab 实例会额外创建且可能报配置错误的 merge-request pipeline；合入默认分支后仍会
+自动执行 build、test 和 deploy。
 
 本地验证部署脚本：
 
