@@ -220,13 +220,13 @@ bool IsDirectCommand(const std::string& input) {
     if (trimmed == "history" || trimmed == "history clear" || trimmed == "diff" ||
         trimmed == "pwd" || trimmed == "list" || trimmed == "ls" || trimmed == "skills" ||
         trimmed == "mcp tools" || trimmed == "mcp servers" || trimmed == "mcp_tools" ||
-        trimmed == "mcp_servers" || trimmed == "web search") {
+        trimmed == "mcp_servers" || trimmed == "web search" || trimmed == "ci diagnose") {
         return true;
     }
 
     static const std::vector<std::string> prefixes = {
         "read ", "write ", "edit ", "shell ", "run ", "history ", "diff ", "list ",
-        "ls ", "skill ", "replay ", "rerun ", "web search ", "mcp ",
+        "ls ", "skill ", "replay ", "rerun ", "web search ", "mcp ", "ci diagnose ",
     };
     for (const auto& prefix : prefixes) {
         if (trimmed.rfind(prefix, 0) == 0) {
@@ -729,7 +729,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             "edit <file> <old> => <new>, shell <command>, history, "
             "history <task-id>, history clear, context, context clear, "
             "replay <task-id>, rerun <task-id>, web search <query>, "
-            "mcp servers, mcp tools, "
+            "ci diagnose <job-log-file>, mcp servers, mcp tools, "
             "mcp call <tool> [args], exit";
         task.status = TaskStatus::Done;
     } else if (input == "context") {

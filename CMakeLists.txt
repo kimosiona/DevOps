@@ -16,6 +16,7 @@ endif()
 add_library(devops_core
     src/agent/Agent.cpp
     src/context/ContextManager.cpp
+    src/diagnostics/RuleBasedCiDiagnosisEngine.cpp
     src/llm/LlmClient.cpp
     src/llm/DeepSeekClient.cpp
     src/permission/PermissionManager.cpp

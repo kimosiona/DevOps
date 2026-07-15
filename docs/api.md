@@ -179,6 +179,25 @@ skill web_search <query>
 （默认 1 次，范围 0～3 次）。可重试错误包括连接/超时错误、HTTP 429 和 5xx；
 鉴权和请求参数错误不会重试。
 
+## CI Diagnosis
+
+`CiDiagnosisEngine` 是无副作用的 CI 分析边界，只接收调用者提供的 `CiEvidence`：
+
+```text
+ci diagnose <job-log-file>
+-> ToolDispatcher
+-> PermissionManager(file_read)
+-> FileReadTool
+-> CiDiagnosisRequest
+-> RuleBasedCiDiagnosisEngine
+-> CiDiagnosisReport
+```
+
+`RuleBasedCiDiagnosisEngine` 首批规则覆盖 Docker 镜像拉取、Runner/tag 不匹配、网络失败、
+缺少依赖、CMake 配置、编译/链接和 CTest 失败。报告包含稳定的 finding code、严重级别、
+根因、证据索引、可重试判断和建议操作。引擎不得读取文件、执行命令或访问网络；新的证据
+来源（例如 GitLab API）必须在 Controller 层收集后再构造 `CiDiagnosisRequest`。
+
 ## LLM Client
 
 `LlmClient` 是模型推理的 Provider 无关边界。`DeepSeekClient` 通过现有

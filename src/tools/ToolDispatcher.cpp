@@ -9,6 +9,7 @@
 #include <unordered_set>
 
 #include "context/ContextManager.h"
+#include "diagnostics/RuleBasedCiDiagnosisEngine.h"
 #include "storage/HistoryStorage.h"
 #include "storage/ReplayService.h"
 #include "tools/FileEditTool.h"
@@ -19,6 +20,8 @@
 #include "tools/WebSearchTool.h"
 #include "tui/DiffRenderer.h"
 namespace {
+
+constexpr std::size_t kMaxCiEvidenceChars = 1024 * 1024;
 
 std::string Trim(const std::string& text) {
     const auto start = text.find_first_not_of(" \t\n\r");
@@ -222,6 +225,17 @@ bool TryParseWebSearchCommand(const std::string& input, std::string& query) {
     return !query.empty();
 }
 
+bool TryParseCiDiagnosisCommand(const std::string& input, std::string& path) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "ci diagnose ";
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    path = Trim(trimmed.substr(prefix.size()));
+    return !path.empty();
+}
+
 std::string McpBaseToolName(const std::string& tool_name) {
     const auto separator = tool_name.rfind('.');
     std::string base_name =
@@ -400,6 +414,17 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         result.success = true;
         result.output = output.str();
         return result;
+    }
+
+    if (Trim(input) == "ci diagnose") {
+        ToolResult result;
+        result.error = "Usage: ci diagnose <job-log-file>";
+        return result;
+    }
+
+    std::string ci_log_path;
+    if (TryParseCiDiagnosisCommand(input, ci_log_path)) {
+        return ExecuteCiDiagnosis(ci_log_path, permission_approved);
     }
 
     std::string web_query;
@@ -770,6 +795,41 @@ ToolResult ToolDispatcher::ExecuteDiff(const std::string& path) const {
     devops::tui::DiffRenderer diff_renderer;
     result.success = true;
     result.output = diff_renderer.Render(it->second, 80);
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteCiDiagnosis(const std::string& path,
+                                              bool permission_approved) const {
+    const auto permission_request = permission_manager_.EvaluateRisk("file_read", path);
+    if (!permission_manager_.IsAutoApproved(permission_request) && !permission_approved) {
+        return NeedPermissionResult(permission_request);
+    }
+
+    const auto started_at = std::chrono::steady_clock::now();
+    FileReadTool file_read_tool;
+    const auto read_result = file_read_tool.Read(path);
+
+    ToolResult result;
+    if (!read_result.success) {
+        result.error = "CI diagnosis failed: " + read_result.error;
+        MarkExecution(result, "CiDiagnosisEngine", "path=" + path, started_at);
+        return result;
+    }
+
+    diagnostics::CiDiagnosisRequest diagnosis_request;
+    diagnosis_request.target.provider = diagnostics::CiProvider::GitLab;
+    const bool truncated = read_result.content.size() > kMaxCiEvidenceChars;
+    const std::string evidence_content =
+        truncated ? read_result.content.substr(read_result.content.size() - kMaxCiEvidenceChars)
+                  : read_result.content;
+    diagnosis_request.evidence.push_back(
+        {"job_log", evidence_content, "read " + path, -1, truncated});
+
+    diagnostics::RuleBasedCiDiagnosisEngine engine;
+    const auto report = engine.Diagnose(diagnosis_request);
+    result.success = true;
+    result.output = diagnostics::FormatCiDiagnosisReport(report, diagnosis_request);
+    MarkExecution(result, "CiDiagnosisEngine", "path=" + path, started_at);
     return result;
 }
 
