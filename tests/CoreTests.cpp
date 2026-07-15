@@ -821,6 +821,22 @@ int main(int argc, char* argv[]) {
               std::string::npos,
           "DeepSeek requests should include the matching tool call id");
 
+    auto retrying_deepseek_http_client = std::make_shared<FakeHttpClient>();
+    devops::tools::HttpResponse deepseek_timeout_response;
+    deepseek_timeout_response.retryable = true;
+    deepseek_timeout_response.error = "HTTP request failed: Timeout was reached";
+    retrying_deepseek_http_client->post_responses = {deepseek_timeout_response,
+                                                      deepseek_http_client->response};
+    devops::llm::DeepSeekConfig retrying_deepseek_config = deepseek_config;
+    retrying_deepseek_config.retry_count = 1;
+    devops::llm::DeepSeekClient retrying_deepseek_client(retrying_deepseek_config,
+                                                          retrying_deepseek_http_client);
+    const auto retrying_deepseek_response = retrying_deepseek_client.Complete(llm_request);
+    Check(retrying_deepseek_response.success,
+          "DeepSeek client should recover from a transient timeout");
+    Check(retrying_deepseek_http_client->post_calls == 2,
+          "DeepSeek client should retry a transient timeout once");
+
     auto fake_agent_llm = std::make_shared<FakeLlmClient>();
     devops::llm::LlmResponse read_request_response;
     read_request_response.success = true;
@@ -856,6 +872,34 @@ int main(int argc, char* argv[]) {
         Check(fake_agent_llm->requests[1].messages.back().tool_call_id == "call-agent-read",
               "AI agent should preserve the tool call id when returning a result");
     }
+
+    const std::string large_tool_output(9000, 'x');
+    {
+        std::ofstream file("large-ai-tool-output.txt");
+        file << large_tool_output;
+    }
+    auto large_output_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse large_output_tool_response;
+    large_output_tool_response.success = true;
+    large_output_tool_response.tool_calls.push_back(
+        {"call-large-read", "read_file", R"json({"path":"large-ai-tool-output.txt"})json"});
+    devops::llm::LlmResponse large_output_final_response;
+    large_output_final_response.success = true;
+    large_output_final_response.content = "Read the file.";
+    large_output_llm->responses = {large_output_tool_response, large_output_final_response};
+
+    devops::agent::Agent large_output_agent(large_output_llm);
+    auto large_output_task = large_output_agent.CreateTask("Read large-ai-tool-output.txt.");
+    large_output_task = large_output_agent.RunTask(large_output_task);
+    Check(large_output_task.status == TaskStatus::Done,
+          "AI agent should complete after reading a large tool result");
+    if (large_output_llm->requests.size() == 2) {
+        const std::string& returned_tool_output = large_output_llm->requests[1].messages.back().content;
+        Check(returned_tool_output.size() <= 8000 &&
+                  returned_tool_output.find("Tool output truncated") != std::string::npos,
+              "AI agent should cap oversized tool results before sending them to the model");
+    }
+    fs::remove("large-ai-tool-output.txt", error_code);
 
     auto guarded_mutation_llm = std::make_shared<FakeLlmClient>();
     devops::llm::LlmResponse unverified_response;

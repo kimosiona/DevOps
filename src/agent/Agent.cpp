@@ -17,6 +17,7 @@
 namespace {
 
 constexpr int kMaxLlmRounds = 8;
+constexpr std::size_t kMaxLlmToolResultChars = 8000;
 
 const char kCodingAgentSystemPrompt[] =
     "You are a terminal coding agent. Analyze the user's task and use the provided tools when "
@@ -379,7 +380,17 @@ devops::tools::ToolResult BuildAiPermissionResult(
 
 std::string FormatToolResult(const devops::tools::ToolResult& result) {
     if (result.success) {
-        return result.output.empty() ? "Tool completed with no output." : result.output;
+        if (result.output.empty()) {
+            return "Tool completed with no output.";
+        }
+
+        if (result.output.size() <= kMaxLlmToolResultChars) {
+            return result.output;
+        }
+
+        const std::string marker =
+            "\n\n[Tool output truncated before sending it to the AI model.]";
+        return result.output.substr(0, kMaxLlmToolResultChars - marker.size()) + marker;
     }
     return "Tool failed: " + result.error;
 }
@@ -393,9 +404,9 @@ Agent::Agent() : Agent(nullptr) {}
 Agent::Agent(std::shared_ptr<const llm::LlmClient> llm_client)
     : llm_client_(std::move(llm_client)) {
     if (llm_client_ == nullptr) {
+        const auto config = llm::ReadDeepSeekConfigFromEnvironment();
         llm_client_ = std::make_shared<llm::DeepSeekClient>(
-            llm::ReadDeepSeekConfigFromEnvironment(),
-            std::make_shared<tools::CurlHttpClient>());
+            config, std::make_shared<tools::CurlHttpClient>(config.timeout_seconds));
     }
 
     const auto tasks = storage_.LoadHistory();
