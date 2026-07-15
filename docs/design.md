@@ -193,4 +193,5 @@ data/
 | MCP | stdio 工具发现、调用和权限检查已运行 | 扩展更多 MCP Server 配置 |
 | Web | Mock 与百炼 Provider 已运行；百炼负责真实搜索 | 增加缓存与重试策略 |
 | AI | `Agent` 已接入 `LlmClient`/DeepSeek；自然语言任务没有固定全局轮数上限，Web Search 通过有效结果/空结果收敛策略防止循环 | 扩展工具覆盖和模型 Provider，同时保持 `ToolDispatcher`/`PermissionManager` 风险控制 |
+| CI Diagnosis | `ci diagnose <log>` 已通过规则引擎输出状态、根因、证据、可重试判断和建议 | 接入 GitLab API 自动采集 Job 日志，并扩展规则库 |
 | Permission | 已统一拦截工具风险 | 不让 Skill/MCP 绕过 |

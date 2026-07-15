@@ -1,14 +1,55 @@
 stages:
   - build
+  - test
+  - deploy
+
+default:
+  tags:
+    - mac-shell
+
+variables:
+  CMAKE_PREFIX_PATH: "/opt/homebrew"
 
 build_project:
   stage: build
-  tags:
-    - mac-shell
-  variables:
-    CMAKE_PREFIX_PATH: "/opt/homebrew"
-
   script:
     - cmake -S . -B build
     - cmake --build build
-    - ctest --test-dir build --output-on-failure
+  artifacts:
+    name: "devops-${CI_COMMIT_REF_SLUG}-${CI_COMMIT_SHORT_SHA}"
+    expire_in: 1 week
+    paths:
+      - build/devops_app
+      - build/devops_tests
+      - build/mcp_test_server
+
+test_project:
+  stage: test
+  needs:
+    - job: build_project
+      artifacts: false
+  script:
+    - cmake -S . -B build-test
+    - cmake --build build-test --target devops_tests
+    - ctest --test-dir build-test --output-on-failure
+
+deploy_local:
+  stage: deploy
+  needs:
+    - job: build_project
+      artifacts: true
+    - job: test_project
+      artifacts: false
+  resource_group: local-runner-deployment
+  environment:
+    name: "local-runner/${CI_COMMIT_REF_SLUG}"
+  script:
+    - chmod +x build/devops_app scripts/deploy-local.sh
+    - scripts/deploy-local.sh build/devops_app "/tmp/devops_app/${CI_PROJECT_PATH_SLUG}" "${CI_COMMIT_SHA}"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: on_success
+    - if: '$CI_COMMIT_TAG'
+      when: on_success
+    - when: manual
+      allow_failure: true

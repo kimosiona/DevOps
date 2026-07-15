@@ -13,6 +13,7 @@
 #include "agent/Task.h"
 #include "context/ContextManager.h"
 #include "diagnostics/CiDiagnosis.h"
+#include "diagnostics/RuleBasedCiDiagnosisEngine.h"
 #include "llm/DeepSeekClient.h"
 #include "mcp/McpClient.h"
 #include "permission/PermissionManager.h"
@@ -271,7 +272,168 @@ int main(int argc, char* argv[]) {
               submit_action.text == "read README.md",
           "TUI input mapper should preserve normal commands");
 
+    devops::tui::TuiDashboardViewModel diagnosis_dashboard_model = dashboard_model;
+    diagnosis_dashboard_model.diagnostics.visible = true;
+    diagnosis_dashboard_model.diagnostics.status = devops::tui::ViewStatus::Failed;
+    diagnosis_dashboard_model.diagnostics.title = "Docker image pull failed";
+    diagnosis_dashboard_model.diagnostics.findings = {
+        "[critical] docker_image_pull_failed - Docker image pull failed",
+        "[error] network_failure - Network request failed or timed out"};
+    const std::string diagnosis_dashboard_text =
+        JoinLines(dashboard.Render(diagnosis_dashboard_model, {100, 30}));
+    Check(diagnosis_dashboard_text.find("CI DIAGNOSIS") != std::string::npos &&
+              diagnosis_dashboard_text.find("docker_image_pull_failed") != std::string::npos,
+          "TUI dashboard should render structured CI diagnosis findings");
+
+    devops::diagnostics::RuleBasedCiDiagnosisEngine diagnosis_engine;
+    Check(diagnosis_engine.Name() == "rule-based",
+          "CI diagnosis engine should expose a stable implementation name");
+
+    devops::diagnostics::CiDiagnosisRequest docker_diagnosis_request;
+    docker_diagnosis_request.target.provider = devops::diagnostics::CiProvider::GitLab;
+    docker_diagnosis_request.evidence.push_back(
+        {"job_log",
+         "Pulling docker image gcc:14\nWARNING: Failed to pull image with policy always: "
+         "context canceled\nERROR: Job failed: failed to pull image gcc:14",
+         "", 1, false});
+    const auto docker_diagnosis = diagnosis_engine.Diagnose(docker_diagnosis_request);
+    const auto has_docker_finding = std::find_if(
+        docker_diagnosis.findings.begin(), docker_diagnosis.findings.end(),
+        [](const devops::diagnostics::CiFinding& finding) {
+            return finding.code == "docker_image_pull_failed";
+        });
+    const auto has_network_finding = std::find_if(
+        docker_diagnosis.findings.begin(), docker_diagnosis.findings.end(),
+        [](const devops::diagnostics::CiFinding& finding) {
+            return finding.code == "network_failure";
+        });
+    Check(docker_diagnosis.status == devops::diagnostics::CiRunStatus::Failed &&
+              docker_diagnosis.complete,
+          "Docker pull evidence should produce a complete failed diagnosis");
+    Check(has_docker_finding != docker_diagnosis.findings.end() &&
+              has_docker_finding->severity == devops::diagnostics::FindingSeverity::Critical &&
+              has_docker_finding->retryable,
+          "Docker pull failures should be critical and retryable when appropriate");
+    Check(has_network_finding != docker_diagnosis.findings.end(),
+          "Docker timeout evidence should also identify the underlying network failure");
+
+    devops::diagnostics::CiDiagnosisRequest registry_auth_request;
+    registry_auth_request.evidence.push_back(
+        {"job_log", "pull access denied for private/image\nERROR: Job failed", "", 1, false});
+    const auto registry_auth_diagnosis = diagnosis_engine.Diagnose(registry_auth_request);
+    const auto registry_auth_finding = std::find_if(
+        registry_auth_diagnosis.findings.begin(), registry_auth_diagnosis.findings.end(),
+        [](const devops::diagnostics::CiFinding& finding) {
+            return finding.code == "docker_image_pull_failed";
+        });
+    Check(registry_auth_finding != registry_auth_diagnosis.findings.end() &&
+              !registry_auth_finding->retryable,
+          "registry access errors should not be marked retryable without a transient signal");
+
+    devops::diagnostics::CiDiagnosisRequest runner_diagnosis_request;
+    runner_diagnosis_request.evidence.push_back(
+        {"job_log",
+         "This job is stuck because the project doesn't have any runners online assigned to it. "
+         "The job is pending.",
+         "", -1, false});
+    const auto runner_diagnosis = diagnosis_engine.Diagnose(runner_diagnosis_request);
+    Check(runner_diagnosis.status == devops::diagnostics::CiRunStatus::Pending &&
+              !runner_diagnosis.complete && !runner_diagnosis.findings.empty() &&
+              runner_diagnosis.findings.front().code == "runner_unavailable",
+          "pending jobs should diagnose runner availability and tag matching");
+
+    devops::diagnostics::CiDiagnosisRequest compiler_diagnosis_request;
+    compiler_diagnosis_request.evidence.push_back(
+        {"cmake_output",
+         "[ 2%] Building CXX object DeepSeekClient.cpp.o\n"
+         "DeepSeekClient.cpp:199:25: error: redefinition of 'http_response'\n"
+         "DeepSeekClient.cpp:201:23: error: no viable overloaded '='",
+         "cmake --build build", 2, false});
+    const auto compiler_diagnosis = diagnosis_engine.Diagnose(compiler_diagnosis_request);
+    Check(compiler_diagnosis.status == devops::diagnostics::CiRunStatus::Failed &&
+              std::any_of(compiler_diagnosis.findings.begin(),
+                          compiler_diagnosis.findings.end(),
+                          [](const devops::diagnostics::CiFinding& finding) {
+                              return finding.code == "compilation_failed";
+                          }),
+          "compiler errors should produce a compilation finding");
+
+    devops::diagnostics::CiDiagnosisRequest dependency_diagnosis_request;
+    dependency_diagnosis_request.evidence.push_back(
+        {"cmake_output", "CMake Error: Could NOT find nlohmann_json", "cmake -S . -B build", 1,
+         false});
+    const auto dependency_diagnosis = diagnosis_engine.Diagnose(dependency_diagnosis_request);
+    Check(std::any_of(dependency_diagnosis.findings.begin(),
+                      dependency_diagnosis.findings.end(),
+                      [](const devops::diagnostics::CiFinding& finding) {
+                          return finding.code == "missing_dependency";
+                      }),
+          "missing CMake packages should produce a dependency finding");
+
+    devops::diagnostics::CiDiagnosisRequest test_diagnosis_request;
+    test_diagnosis_request.evidence.push_back(
+        {"ctest_output",
+         "1/1 Test #1: devops_core_tests ***Failed\n0% tests passed, 1 tests failed out of 1\n"
+         "The following tests FAILED:\nERROR: Job failed: exit status 8",
+         "ctest --test-dir build --output-on-failure", 8, false});
+    const auto test_diagnosis = diagnosis_engine.Diagnose(test_diagnosis_request);
+    Check(std::any_of(test_diagnosis.findings.begin(), test_diagnosis.findings.end(),
+                      [](const devops::diagnostics::CiFinding& finding) {
+                          return finding.code == "tests_failed";
+                      }),
+          "CTest failures should produce a focused test finding");
+
+    devops::diagnostics::CiDiagnosisRequest passed_diagnosis_request;
+    passed_diagnosis_request.evidence.push_back(
+        {"job_log", "100% tests passed, 0 tests failed out of 1\nJob succeeded", "", 0,
+         false});
+    const auto passed_diagnosis = diagnosis_engine.Diagnose(passed_diagnosis_request);
+    Check(passed_diagnosis.status == devops::diagnostics::CiRunStatus::Passed &&
+              passed_diagnosis.complete && passed_diagnosis.findings.empty(),
+          "successful CTest logs should not be misclassified as failures");
+
+    devops::diagnostics::CiDiagnosisRequest unknown_failure_request;
+    unknown_failure_request.evidence.push_back(
+        {"job_log", "ERROR: Job failed: exit status 1", "", 1, true});
+    const auto unknown_failure_diagnosis = diagnosis_engine.Diagnose(unknown_failure_request);
+    Check(unknown_failure_diagnosis.status == devops::diagnostics::CiRunStatus::Failed &&
+              !unknown_failure_diagnosis.complete &&
+              unknown_failure_diagnosis.findings.size() == 1 &&
+              unknown_failure_diagnosis.findings.front().code == "unclassified_failure",
+          "unknown and truncated failures should request more evidence without claiming completeness");
+
+    docker_diagnosis_request.max_findings = 1;
+    const auto limited_diagnosis = diagnosis_engine.Diagnose(docker_diagnosis_request);
+    Check(limited_diagnosis.findings.size() == 1,
+          "CI diagnosis should respect the request finding limit");
+    const std::string formatted_diagnosis = devops::diagnostics::FormatCiDiagnosisReport(
+        docker_diagnosis, docker_diagnosis_request);
+    Check(formatted_diagnosis.find("=== CI Diagnosis ===") != std::string::npos &&
+              formatted_diagnosis.find("docker_image_pull_failed") != std::string::npos &&
+              formatted_diagnosis.find("Evidence: #1(job_log)") != std::string::npos,
+          "CI diagnosis formatter should preserve status, codes, and evidence references");
+
     devops::tools::ToolDispatcher dispatcher;
+
+    {
+        std::ofstream ci_log("ci-job.log");
+        ci_log << "Pulling docker image gcc:14\n"
+               << "ERROR: Job failed: failed to pull image gcc:14: context canceled\n";
+    }
+    const auto ci_diagnosis_command = dispatcher.Execute("ci diagnose ci-job.log");
+    Check(ci_diagnosis_command.success && ci_diagnosis_command.has_tool_execution &&
+              ci_diagnosis_command.tool_name == "CiDiagnosisEngine" &&
+              ci_diagnosis_command.output.find("docker_image_pull_failed") != std::string::npos,
+          "ci diagnose should read a job log and return a structured report");
+    const auto missing_ci_argument = dispatcher.Execute("ci diagnose");
+    Check(!missing_ci_argument.success &&
+              missing_ci_argument.error == "Usage: ci diagnose <job-log-file>",
+          "ci diagnose should reject a missing log path with usage guidance");
+    const auto missing_ci_log = dispatcher.Execute("ci diagnose missing-ci-job.log");
+    Check(!missing_ci_log.success && missing_ci_log.error.find("File does not exist") !=
+                                         std::string::npos,
+          "ci diagnose should report an unreadable evidence file");
+    fs::remove("ci-job.log", error_code);
 
     const auto fixture_server =
         fs::absolute(argc > 0 ? fs::path(argv[0]) : fs::path("devops_tests")).parent_path() /

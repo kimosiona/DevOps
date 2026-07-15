@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -123,6 +124,58 @@ bool IsDiffCommand(const std::string& input) {
     return input == "diff" || input.rfind("diff ", 0) == 0;
 }
 
+bool IsCiDiagnosisCommand(const std::string& input) {
+    return input == "ci diagnose" || input.rfind("ci diagnose ", 0) == 0;
+}
+
+std::string ValueAfterPrefix(const std::string& line, const std::string& prefix) {
+    return line.rfind(prefix, 0) == 0 ? line.substr(prefix.size()) : "";
+}
+
+devops::tui::DiagnosticSummaryView BuildDiagnosticSummary(
+    const devops::agent::Task& task) {
+    devops::tui::DiagnosticSummaryView view;
+    view.visible = true;
+    view.status = task.status == devops::agent::TaskStatus::Failed
+                      ? devops::tui::ViewStatus::Failed
+                      : devops::tui::ViewStatus::Done;
+
+    if (!task.error.empty()) {
+        view.title = task.error;
+        return view;
+    }
+
+    std::istringstream input(task.result);
+    std::string line;
+    std::string report_status;
+    while (std::getline(input, line)) {
+        const std::string status = ValueAfterPrefix(line, "Status: ");
+        if (!status.empty()) {
+            report_status = status;
+        }
+
+        const std::string summary = ValueAfterPrefix(line, "Summary: ");
+        if (!summary.empty()) {
+            view.title = summary;
+        }
+
+        if (!line.empty() && line.front() == '[') {
+            view.findings.push_back(line);
+        }
+    }
+
+    if (report_status == "failed" || report_status == "canceled") {
+        view.status = devops::tui::ViewStatus::Failed;
+    } else if (report_status == "pending" || report_status == "running" ||
+               report_status == "unknown") {
+        view.status = devops::tui::ViewStatus::Pending;
+    }
+    if (view.title.empty()) {
+        view.title = "CI diagnosis completed.";
+    }
+    return view;
+}
+
 std::string NetworkStatus(const devops::agent::Task& task) {
     if (task.status == devops::agent::TaskStatus::NeedPermission) {
         return "waiting-permission";
@@ -170,6 +223,9 @@ devops::tui::TuiDashboardViewModel BuildDashboardViewModel(const devops::agent::
         model.task.diff = task.result;
         model.task.output.clear();
     }
+    if (IsCiDiagnosisCommand(input)) {
+        model.diagnostics = BuildDiagnosticSummary(task);
+    }
 
     model.runtime.provider = ReadEnvironment("DEEPSEEK_API_KEY").empty() ? "local" : "deepseek";
     model.runtime.model = ReadEnvironment("DEEPSEEK_MODEL");
@@ -203,9 +259,10 @@ namespace devops::tui {
 
 std::vector<std::string> TuiApp::GetCommandSuggestions(const std::string& prefix) const {
     const std::vector<std::string> commands = {
-        "help",    "read",   "write", "edit",    "shell", "list",  "ls",
-        "pwd",     "clear",  "cls",   "diff",    "web",   "skill", "skills",
-        "history", "replay", "rerun", "context", "mcp",   "exit",  "quit"};
+        "help", "read", "write", "edit", "shell", "list", "ls",
+        "pwd", "clear", "cls", "web", "ci", "skill", "history",
+        "replay", "rerun", "context", "mcp", "exit"
+    };
 
     std::vector<std::string> matches;
     std::string lower_prefix = prefix;
@@ -302,7 +359,7 @@ void TuiApp::PrintWelcome() const {
     std::cout << "\n";
     std::cout
         << Color::Yellow
-        << "    read  write  edit  shell  list  pwd  web  skill  history  context  replay  mcp  "
+        << "    read  write  edit  shell  list  pwd  web  ci  skill  history  context  replay  mcp  "
            "help  exit\n"
         << Color::Reset;
 
@@ -354,6 +411,8 @@ void TuiApp::PrintHelp() const {
               << "               Show current working directory\n";
     std::cout << "  " << Color::Green << "web search <query>" << Color::Reset
               << " Search the web\n";
+    std::cout << "  " << Color::Green << "ci diagnose <log>" << Color::Reset
+              << " Diagnose a GitLab CI job log\n";
     std::cout << "  " << Color::Green << "mcp tools" << Color::Reset
               << "         List available MCP tools\n";
     std::cout << "  " << Color::Green << "mcp servers" << Color::Reset
@@ -374,6 +433,7 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Gray << "replay task-1\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "rerun task-1\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "web search CMake build\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "ci diagnose job.log\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp servers\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp tools\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp call list_allowed_directories\n" << Color::Reset;
@@ -481,6 +541,11 @@ void TuiApp::PrintHelp(const std::string& command) const {
          "Searches for relevant sources. The current provider is an offline mock catalog.",
          {"web search CMake build", "web search MCP stdio transport"},
          {"web search"}},
+        {"ci",
+         "ci diagnose <job-log-file>",
+         "Diagnoses common GitLab Runner, Docker, network, CMake, compiler, and CTest failures.",
+         {"ci diagnose job.log", "ci diagnose logs/gitlab-job.log"},
+         {"ci diagnose"}},
         {"mcp",
          "mcp servers | mcp tools | mcp call <tool> [args]",
          "Lists MCP servers, lists discoverable tools, or calls one MCP tool.",

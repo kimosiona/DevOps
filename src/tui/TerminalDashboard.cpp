@@ -527,6 +527,17 @@ std::string ColorizeContent(const std::string& line, ThemeSection section) {
         color = trimmed.rfind("risk: high", 0) == 0 ? Color::BrightRed
                                                      : Color::Yellow;
         bold = trimmed.rfind("risk:", 0) == 0;
+    } else if (section == ThemeSection::Diagnostics) {
+        if (trimmed.find("[critical]") != std::string::npos) {
+            color = Color::BrightRed;
+            bold = true;
+        } else if (trimmed.find("[error]") != std::string::npos) {
+            color = Color::Red;
+        } else if (trimmed.find("[warning]") != std::string::npos) {
+            color = Color::Yellow;
+        } else if (trimmed.find("[info]") != std::string::npos) {
+            color = Color::Cyan;
+        }
     } else if (section == ThemeSection::Runtime) {
         color = Color::Cyan;
     }
