@@ -19,11 +19,10 @@ TuiApp -> Agent -> Task -> ToolDispatcher -> PermissionManager -> Tool
                                   +-> McpClient
 ```
 
-## Snapshot: 2026-07-13
+## Snapshot: 2026-07-15
 
-`main` contains the merged `feature/j` Diff feature, the `wmc15` TUI/Web
-Search work, and the MCP client work. The practical baseline is now beyond
-the original M4/M5 plan:
+`main` contains the complete basic AI Coding Agent loop. The practical
+baseline is beyond the original milestone document:
 
 - Local file tools work: `read`, `write`, `edit`.
 - `write` and `edit` generate an in-memory unified diff; `diff` shows the
@@ -48,6 +47,28 @@ the original M4/M5 plan:
 - MCP is implemented through `McpClient`, JSON-RPC/stdin transport helpers,
   and `config/mcp_servers.json`. `mcp servers`, `mcp tools`, and
   `mcp call <server.tool> [arguments]` are supported.
+- Natural-language tasks use `LlmClient` and `DeepSeekClient`. The model can
+  call file, shell, list, working-directory, and Web Search tools, and the
+  results are returned to the model for up to eight rounds.
+- AI-originated shell calls use `PermissionManager`: safe commands such as
+  `ls` are auto-approved, while dangerous commands remain high risk. AI file
+  writes and edits still require explicit confirmation.
+- DeepSeek requests default to a 45-second timeout and one retry, configurable
+  with `DEEPSEEK_TIMEOUT_SECONDS` and `DEEPSEEK_RETRIES`. Oversized individual
+  tool results are truncated before being sent back to the model.
+- GitLab CI uses the project macOS shell runner tagged `mac-shell` and runs
+  CMake configure, build, and CTest.
+
+The next product milestone has exactly two feature tracks:
+
+1. **TUI Dashboard**: an execution cockpit for plans, conversation, tool
+   timeline, Diff, permissions, runtime/context information, and CI findings.
+2. **CI Diagnosis**: evidence-based GitLab/build/test failure analysis that
+   reports root cause, supporting evidence, and suggested next actions.
+
+Both tracks have shared contracts. Implementations must start from
+`include/tui/TuiDashboard.h` and `include/diagnostics/CiDiagnosis.h`; change
+those contracts deliberately and coordinate before changing field meanings.
 
 This snapshot is a starting point, not a reason to assume the current branch
 is `main`: always inspect Git state first.
@@ -150,6 +171,15 @@ DASHSCOPE_API_KEY=<secret>
 The real provider requires network access; mock results are the expected local
 demo fallback.
 
+To use DeepSeek for natural-language tasks:
+
+```text
+DEEPSEEK_API_KEY=<secret>
+DEEPSEEK_MODEL=deepseek-chat                 # optional
+DEEPSEEK_TIMEOUT_SECONDS=45                  # optional, 5..120
+DEEPSEEK_RETRIES=1                           # optional, 0..3
+```
+
 MCP servers are declared in `config/mcp_servers.json`:
 
 - `demo` is a local mock server for reliable demos.
@@ -170,6 +200,13 @@ permission policy. Other MCP calls should preserve explicit permission checks.
 - `include/tui/TuiViewModel.h` is shared by `TuiApp` and `TuiRenderer`.
   Keep `ViewStatus`, `plan_steps`, and enum-based `ToolCallView::status`
   consistent at every call site.
+- `include/tui/TuiDashboard.h` is the contract for the new dashboard. The
+  renderer consumes `TuiDashboardViewModel` and returns terminal lines. It
+  must not call `Agent`, `ToolDispatcher`, shell, files, or the network.
+- `include/diagnostics/CiDiagnosis.h` is the contract for CI analysis. A
+  controller collects evidence through existing tools and permissions; a
+  `CiDiagnosisEngine` is side-effect free and only analyzes the supplied
+  `CiDiagnosisRequest`.
 - `include/mcp`, `src/mcp` own MCP protocol/config/session behavior.
 - `include/skills`, `src/skills`, and `config/skills.json` own Skills.
   Dedicated Web/MCP Skills should use an executor, then return to
@@ -181,17 +218,22 @@ permission policy. Other MCP calls should preserve explicit permission checks.
 
 ## Current Follow-up Priorities
 
-1. Add focused tests for Diff command behavior, TUI ViewModel rendering, Web
-   Search error paths, and MCP stdio failure/permission cases.
-2. Stabilize the public demo: document mock Web Search and demo MCP first,
-   then treat real Bailian/filesystem MCP connectivity as optional integration
-   checks.
-3. Improve Skills without adding `if/else` chains to `SkillRegistry`; add a
-   dedicated executor when a new capability needs special validation.
-4. Polish the TUI only through `TuiViewModel` and renderer components, not by
-   mixing presentation code into tools.
-5. Keep docs (`README.md`, `docs/api.md`, `docs/design.md`) aligned whenever a
-   command or configuration key changes.
+1. Implement the TUI Dashboard through `TuiDashboard.h`. First deliver a
+   deterministic renderer and tests; then connect it to `TuiApp`.
+2. Implement the CI diagnosis engine through `CiDiagnosis.h`. Start with
+   CMake/compiler, CTest, Docker image pull, runner/tag, network timeout, and
+   missing dependency patterns.
+3. Add a controller/command such as `doctor ci <log-file>` only after the
+   diagnosis engine is tested. Evidence collection must route through
+   `ToolDispatcher` and `PermissionManager`.
+4. Keep the two tracks independent: TUI may display a diagnosis report but
+   must not contain diagnosis rules; the diagnosis engine must not render ANSI
+   output.
+5. Add focused tests for dashboard rendering/input mapping and deterministic
+   diagnosis findings. Keep Mock Web Search and demo MCP as reliable demos.
+6. Fix the existing clang-format failure in
+   `include/tools/BailianWebSearchProvider.h`, and keep README/design/milestones
+   aligned with actual merged code.
 
 ## Review Checklist
 

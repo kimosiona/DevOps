@@ -1,11 +1,58 @@
-#Test
 # AI Coding Agent
 
 本项目是武汉大学暑期 DevOps 实践项目，选题为“AI 编程智能体”。
 
-目标是开发一个 C++ TUI 终端应用，支持多轮对话、上下文管理、本地工具调用、
-执行过程展示、日志记录与历史回放，并结合 Jenkins、Ansible 和 SonarQube
-完成自动化构建、部署和代码质量检查。
+这是一个 C++17 终端 AI 编程智能体，支持自然语言任务、多轮上下文、本地工具调用、
+权限确认、Diff、历史回放、Web Search、Skills 和 MCP。项目使用 GitLab CI 与本地
+macOS shell runner 执行 CMake 构建和 CTest。
+
+## Current Status (2026-07-15)
+
+基础闭环已经完成：
+
+```text
+TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
+                                      -> PermissionManager -> Tool
+                                      -> SkillRegistry / McpClient / Web Search
+                                      -> Logging / History / Context -> TUI
+```
+
+- `read`、`write`、`edit`、`diff`、`shell`、`pwd`、`list` 可用。
+- DeepSeek 已接入自然语言任务，最多执行 8 轮模型/工具交互。
+- 安全 Shell 命令自动通过；危险命令、AI 写入和编辑保留确认。
+- Web Search 支持 Mock 和百炼 Provider，并包含超时与重试。
+- MCP 支持服务列表、工具发现和调用；本地 `demo` Server 可稳定演示。
+- History、Replay、Rerun、Context 和结构化执行日志可用。
+- GitLab CI 当前执行配置、编译和全部 CoreTests。
+
+## Next Milestone
+
+下一阶段只推进两个特色方向，避免组员同时修改同一套核心代码。
+
+### 1. TUI Dashboard
+
+目标是把当前线性输出升级为执行驾驶舱，至少展示：
+
+- 项目/分支状态与 AI 运行状态；
+- 计划步骤、对话结果和工具调用时间线；
+- Diff、权限确认和 CI 诊断摘要；
+- 模型 Provider、轮次、上下文大小、耗时和网络状态。
+
+统一接口：[include/tui/TuiDashboard.h](include/tui/TuiDashboard.h)。实现者只消费
+`TuiDashboardViewModel` 并渲染终端行，不得直接调用 Agent、工具、文件或网络。
+
+### 2. CI Diagnosis
+
+目标是对 GitLab Job、CMake、编译器和 CTest 日志给出结构化诊断：
+
+- 失败摘要和运行状态；
+- 根因、严重级别和对应证据；
+- 可重试判断和下一步建议；
+- 首批规则覆盖 Docker 拉取、Runner/tag、网络超时、缺少依赖、编译和测试失败。
+
+统一接口：[include/diagnostics/CiDiagnosis.h](include/diagnostics/CiDiagnosis.h)。诊断引擎
+只能分析传入的 `CiEvidence`；收集日志、读取文件、执行 Shell 必须通过
+`ToolDispatcher -> PermissionManager`。
 
 ## Requirements
 
@@ -20,7 +67,22 @@
 ```bash
 cmake -S . -B build
 cmake --build build
+ctest --test-dir build --output-on-failure
 ./build/devops_app
+```
+
+基础演示命令：
+
+```text
+read README.md
+write demo-output.txt hello
+diff
+shell ls
+skill web_search CMake build
+mcp servers
+mcp tools
+history
+context
 ```
 
 ## Web Search
@@ -76,8 +138,7 @@ DeepSeek 默认单次请求最多等待 45 秒。超时、连接失败、HTTP 42
 1 次。超时可配置为 5～120 秒，额外重试次数可配置为 0～3。请求会启用
 `forced_search`，减少模型未执行联网检索而返回 0 条来源的情况。
 
-后续 AI 推理层可使用 DeepSeek API，并通过 `DEEPSEEK_API_KEY` 配置；
-联网搜索与 AI 推理使用不同的 Provider 和 Key。
+DeepSeek AI 推理和百炼联网搜索使用不同的 Provider 和 Key，均不得提交到仓库。
 
 ## Documents
 
@@ -87,3 +148,4 @@ DeepSeek 默认单次请求最多等待 45 秒。超时、连接失败、HTTP 42
 - `docs/devops.md`: DevOps 流程规划。
 - `docs/milestones.md`: 开发里程碑。
 - `docs/git-workflow.md`: Git 协作流程。
+- `AGENTS.md`: 当前代码基线、接口边界、协作规则和下一步优先级。
