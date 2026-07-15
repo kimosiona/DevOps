@@ -37,6 +37,9 @@ baseline is beyond the original milestone document:
   `DiffRenderer`. `ViewStatus` and `plan_steps` are the current ViewModel
   interface; do not reintroduce `ViewStepStatus`, `plan`, or string tool
   status values.
+- Interactive input uses the built-in `LineEditor`. It accepts UTF-8 text,
+  removes complete UTF-8 characters on Backspace, and completes command names
+  with Tab without requiring an external readline/replxx package.
 - Skills load from `config/skills.json`. Enabled demo Skills include
   `file_summary`, `shell_command`, `web_search`, `build_project`, and
   `run_tests`. Skill executors return internal commands to `ToolDispatcher`,

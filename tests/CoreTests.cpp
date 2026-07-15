@@ -28,6 +28,7 @@
 #include "tools/ToolDispatcher.h"
 #include "tools/WebSearchTool.h"
 #include "tui/Colors.h"
+#include "tui/LineEditor.h"
 #include "tui/TuiDashboard.h"
 #include "tui/TerminalDashboard.h"
 
@@ -142,6 +143,38 @@ int main(int argc, char* argv[]) {
     fs::remove_all("data", error_code);
     fs::remove("logs/execution.log", error_code);
     fs::remove("flow.txt", error_code);
+
+    std::string utf8_input = "中文输入";
+    Check(devops::tui::LineEditor::EraseLastUtf8Character(utf8_input),
+          "line editor should erase a UTF-8 character");
+    Check(utf8_input == "中文输",
+          "line editor backspace should remove one complete Chinese character");
+    Check(devops::tui::LineEditor::EraseLastUtf8Character(utf8_input),
+          "line editor should erase consecutive UTF-8 characters");
+    Check(utf8_input == "中文", "UTF-8 erasing should preserve earlier characters");
+
+    const auto completion_callback = [](const std::string& prefix) {
+        const std::vector<std::string> commands = {"help", "history", "shell"};
+        std::vector<std::string> matches;
+        for (const auto& command : commands) {
+            if (command.rfind(prefix, 0) == 0) {
+                matches.push_back(command);
+            }
+        }
+        return matches;
+    };
+    const auto unique_completion =
+        devops::tui::LineEditor::CompleteCommand("his", completion_callback);
+    Check(unique_completion.changed && unique_completion.line == "history",
+          "Tab should expand a unique command match");
+    const auto multiple_completions =
+        devops::tui::LineEditor::CompleteCommand("h", completion_callback);
+    Check(!multiple_completions.changed && multiple_completions.matches.size() == 2,
+          "Tab should retain the prefix and list multiple command matches");
+    const auto argument_completion =
+        devops::tui::LineEditor::CompleteCommand("shell h", completion_callback);
+    Check(!argument_completion.changed && argument_completion.matches.empty(),
+          "Tab completion should not replace command arguments");
 
     devops::tui::TerminalDashboard dashboard(false);
     devops::tui::TuiDashboardViewModel dashboard_model;

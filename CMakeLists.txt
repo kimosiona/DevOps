@@ -40,6 +40,7 @@ add_library(devops_core
     src/skills/WebSearchSkillExecutor.cpp
     src/tools/WebSearchTool.cpp
     src/tui/DiffRenderer.cpp
+    src/tui/LineEditor.cpp
     src/tui/TerminalDashboard.cpp
     src/tui/TuiRenderer.cpp
     src/tools/HttpClient.cpp

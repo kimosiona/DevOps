@@ -1,16 +1,7 @@
-
-#ifdef _WIN32
-#include <conio.h>
-#include <windows.h>
-#else
-#include <termios.h>
-#include <unistd.h>
-#endif
-#include <algorithm>
-
 #include "tui/TuiApp.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -25,6 +16,7 @@
 #include "skills/SkillRegistry.h"
 #include "storage/HistoryStorage.h"
 #include "tui/Colors.h"
+#include "tui/LineEditor.h"
 #include "tui/TerminalDashboard.h"
 
 namespace {
@@ -196,8 +188,9 @@ std::string NetworkStatus(const devops::agent::Task& task) {
     return task.status == devops::agent::TaskStatus::Failed ? "error" : "ready";
 }
 
-devops::tui::TuiDashboardViewModel BuildDashboardViewModel(
-    const devops::agent::Task& task, const std::string& input, long long elapsed_ms) {
+devops::tui::TuiDashboardViewModel BuildDashboardViewModel(const devops::agent::Task& task,
+                                                           const std::string& input,
+                                                           long long elapsed_ms) {
     devops::tui::TuiDashboardViewModel model;
     model.task.project.name = "AI Coding Agent";
     model.task.project.path = std::filesystem::current_path().string();
@@ -264,24 +257,6 @@ void PrintDashboard(const devops::tui::TuiDashboardViewModel& model) {
 
 namespace devops::tui {
 
-char TuiApp::GetChar() const {
-#ifdef _WIN32
-    return static_cast<char>(_getch());
-#else
-    struct termios oldt, newt;
-    char ch;
-    tcgetattr(STDIN_FILENO, &oldt);
-    newt = oldt;
-    newt.c_lflag &= ~(ICANON | ECHO);
-    tcsetattr(STDIN_FILENO, TCSANOW, &newt);
-    read(STDIN_FILENO, &ch, 1);
-    tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
-    return ch;
-#endif
-}
-
-
-
 std::vector<std::string> TuiApp::GetCommandSuggestions(const std::string& prefix) const {
     const std::vector<std::string> commands = {
         "help", "read", "write", "edit", "shell", "list", "ls",
@@ -291,11 +266,13 @@ std::vector<std::string> TuiApp::GetCommandSuggestions(const std::string& prefix
 
     std::vector<std::string> matches;
     std::string lower_prefix = prefix;
-    std::transform(lower_prefix.begin(), lower_prefix.end(), lower_prefix.begin(), ::tolower);
+    std::transform(lower_prefix.begin(), lower_prefix.end(), lower_prefix.begin(),
+                   [](unsigned char character) { return std::tolower(character); });
 
     for (const auto& cmd : commands) {
         std::string lower_cmd = cmd;
-        std::transform(lower_cmd.begin(), lower_cmd.end(), lower_cmd.begin(), ::tolower);
+        std::transform(lower_cmd.begin(), lower_cmd.end(), lower_cmd.begin(),
+                       [](unsigned char character) { return std::tolower(character); });
         if (lower_cmd.rfind(lower_prefix, 0) == 0) {
             matches.push_back(cmd);
         }
@@ -303,79 +280,22 @@ std::vector<std::string> TuiApp::GetCommandSuggestions(const std::string& prefix
     return matches;
 }
 
-
-
-
 int TuiApp::Run() {
     (void)Color::EnableVirtualTerminalColors();
     PrintWelcome();
 
+    LineEditor line_editor(
+        [this](const std::string& prefix) { return GetCommandSuggestions(prefix); });
+
     std::string input;
 
     while (1) {
-        std::cout << "\n" << Color::BrightGreen << "agent> " << Color::Reset;
-        input.clear();
-        std::cout.flush();
-
-        while (true) {
-            char ch = GetChar();
-
-            // Enter 键：提交输入
-            if (ch == '\r' || ch == '\n') {
-                std::cout << '\n';
-                break;
-            }
-
-            // Backspace 键：删除
-            if (ch == 127 || ch == 8) {
-                if (!input.empty()) {
-                    input.pop_back();
-                    std::cout << "\b \b";
-                    std::cout.flush();
-                }
-                continue;
-            }
-
-            // Tab 键：补全
-            if (ch == 9) {
-                if (input.empty()) continue;
-
-                size_t last_space = input.find_last_of(" \t");
-                std::string prefix = (last_space == std::string::npos)
-                                      ? input
-                                      : input.substr(last_space + 1);
-
-                if (prefix.empty()) continue;
-
-                auto matches = GetCommandSuggestions(prefix);
-
-                if (matches.size() == 1) {
-                    std::string completion = matches[0];
-                    if (last_space == std::string::npos) {
-                        input = completion;
-                    } else {
-                        input = input.substr(0, last_space + 1) + completion;
-                    }
-                    std::cout << "\r\033[K" << Color::BrightGreen << "agent> " << Color::Reset << input;
-                    std::cout.flush();
-                } else if (matches.size() > 1) {
-                    std::cout << "\n";
-                    for (const auto& cmd : matches) {
-                        std::cout << "  " << cmd << "\n";
-                    }
-                    std::cout << Color::BrightGreen << "agent> " << Color::Reset << input;
-                    std::cout.flush();
-                }
-                continue;
-            }
-
-            // 普通可打印字符
-            if (ch >= 32 && ch < 127) {
-                input.push_back(ch);
-                std::cout << ch;
-                std::cout.flush();
-            }
+        std::cout << '\n';
+        const auto line = line_editor.ReadLine(Color::BrightGreen + "agent> " + Color::Reset);
+        if (!line.has_value()) {
+            break;
         }
+        input = *line;
 
         if (input.empty()) continue;
         if (input == "exit" || input == "quit") {

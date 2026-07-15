@@ -78,6 +78,9 @@ ci diagnose job.log
 - macOS: Apple Clang
 - Linux: GCC
 
+The built-in line editor supports UTF-8 input and command-name Tab completion without an
+additional terminal-input dependency.
+
 ## Build
 
 ```bash
