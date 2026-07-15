@@ -19,8 +19,10 @@ class LineEditor {
 
     explicit LineEditor(CompletionCallback completion_callback);
 
-    std::optional<std::string> ReadLine(const std::string& prompt) const;
+    std::optional<std::string> ReadLine(const std::string& prompt,
+                                        const std::vector<std::string>& input_history = {}) const;
 
+    static void InsertNewline(std::string& value);
     static bool EraseLastUtf8Character(std::string& value);
     static CompletionResult CompleteCommand(const std::string& line,
                                             const CompletionCallback& completion_callback);

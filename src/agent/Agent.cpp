@@ -149,7 +149,8 @@ bool ContainsAny(const std::string& text, const std::vector<std::string>& values
 bool HasMutationIntent(const std::string& input) {
     const std::string trimmed = Trim(input);
     static const std::vector<std::string> chinese_verbs = {
-        "创建", "新建", "写入", "覆盖", "覆写", "修改", "编辑", "删除", "移除", "重命名",
+        "创建", "新建", "写入", "覆盖", "覆写", "修改", "编辑", "改成", "改为", "替换成",
+        "替换为", "删除", "移除", "重命名",
     };
     static const std::vector<std::string> english_verbs = {
         "create ", "write ", "overwrite ", "modify ", "edit ", "delete ", "remove ",
@@ -175,7 +176,8 @@ bool HasMutationIntent(const std::string& input) {
 bool HasFileContentMutationIntent(const std::string& input) {
     const std::string trimmed = Trim(input);
     static const std::vector<std::string> chinese_verbs = {
-        "创建", "新建", "写入", "覆盖", "覆写", "修改", "编辑",
+        "创建", "新建", "写入", "覆盖", "覆写", "修改", "编辑", "改成", "改为", "替换成",
+        "替换为",
     };
     static const std::vector<std::string> english_verbs = {
         "create ", "write ", "overwrite ", "modify ", "edit ", "replace ",
@@ -289,6 +291,8 @@ struct LlmToolCommand {
     bool success = false;
     std::string command;
     std::string target;
+    std::string old_text;
+    std::string new_text;
     std::string error;
 };
 
@@ -347,6 +351,8 @@ LlmToolCommand BuildLlmToolCommand(const devops::llm::LlmToolCall& call) {
             result.success = true;
             result.command = "edit " + value + " " + old_text + " => " + new_text;
             result.target = value;
+            result.old_text = std::move(old_text);
+            result.new_text = std::move(new_text);
         }
     } else if (call.name == "shell_command") {
         if (ReadRequiredString(arguments, "command", value, result.error)) {
@@ -596,8 +602,12 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
                 return BuildAiPermissionResult(call, command);
             }
 
-            const auto tool_result =
-                tool_dispatcher_.Execute(command.command, approve_pending_tool);
+            const auto tool_result = call.name == "edit_file"
+                                         ? tool_dispatcher_.ExecuteEdit(
+                                               command.target, command.old_text, command.new_text,
+                                               approve_pending_tool)
+                                         : tool_dispatcher_.Execute(command.command,
+                                                                    approve_pending_tool);
             approve_pending_tool = false;
             if (tool_result.need_permission) {
                 pending_llm_executions_[task.id] = {request,

@@ -42,7 +42,16 @@ and merge-request behavior on `main`.
   status values.
 - Interactive input uses the built-in `LineEditor`. It accepts UTF-8 text,
   removes complete UTF-8 characters on Backspace, and completes command names
-  with Tab without requiring an external readline/replxx package.
+  with Tab without requiring an external readline/replxx package. `Enter`
+  submits the complete input buffer, `Ctrl+Enter` inserts a newline on Windows,
+  and `Ctrl+J` is the portable Linux/terminal fallback. `Esc` cancels the
+  current buffer; `Up` and `Down` recall submitted inputs; `Ctrl+C` remains the normal terminal interrupt.
+- Direct `write` commands and AI `write_file` calls preserve embedded newlines.
+  The complete multiline content reaches `FileWriteTool` instead of stopping
+  after the first line.
+- AI `edit_file` calls pass `path`, `old_text`, and `new_text` directly to
+  `ToolDispatcher::ExecuteEdit`; do not serialize structured edit arguments
+  through the user-facing `edit <path> <old> => <new>` command syntax.
 - Skills load from `config/skills.json`. Enabled demo Skills include
   `file_summary`, `shell_command`, `web_search`, `build_project`, and
   `run_tests`. Skill executors return internal commands to `ToolDispatcher`,

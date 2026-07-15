@@ -85,6 +85,14 @@ ci diagnose gitlab <job-id>
 The built-in line editor supports UTF-8 input and command-name Tab completion without an
 additional terminal-input dependency.
 
+Interactive input can span multiple lines. Press `Enter` to submit the complete buffer,
+`Ctrl+Enter` to insert a newline on Windows, or `Ctrl+J` as the portable Linux/terminal
+fallback. Use `Up` and `Down` to recall submitted inputs. Press `Esc` to cancel the current buffer; `Ctrl+C` keeps its normal terminal
+interrupt behavior. Direct `write` commands and AI `write_file` calls preserve embedded
+newlines instead of truncating content after the first line. AI `edit_file` calls pass
+`path`, `old_text`, and `new_text` as structured values, so multiline replacements and
+text containing ` => ` are not damaged by command parsing.
+
 ## Build
 
 ```bash
