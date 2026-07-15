@@ -1,3 +1,13 @@
+
+#ifdef _WIN32
+#include <conio.h>
+#include <windows.h>
+#else
+#include <termios.h>
+#include <unistd.h>
+#endif
+#include <algorithm>
+
 #include "tui/TuiApp.h"
 
 #include <filesystem>
@@ -76,6 +86,49 @@ bool ParseToolExecutionStep(const std::string& step, devops::tui::ToolCallView& 
 }  // namespace
 
 namespace devops::tui {
+
+char TuiApp::GetChar() const {
+#ifdef _WIN32
+    return static_cast<char>(_getch());
+#else
+    struct termios oldt, newt;
+    char ch;
+    tcgetattr(STDIN_FILENO, &oldt);
+    newt = oldt;
+    newt.c_lflag &= ~(ICANON | ECHO);
+    tcsetattr(STDIN_FILENO, TCSANOW, &newt);
+    read(STDIN_FILENO, &ch, 1);
+    tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
+    return ch;
+#endif
+}
+
+
+
+std::vector<std::string> TuiApp::GetCommandSuggestions(const std::string& prefix) const {
+    const std::vector<std::string> commands = {
+        "help", "read", "write", "edit", "shell", "list", "ls",
+        "pwd", "clear", "cls", "web", "skill", "history",
+        "replay", "rerun", "context", "mcp", "exit"
+    };
+
+    std::vector<std::string> matches;
+    std::string lower_prefix = prefix;
+    std::transform(lower_prefix.begin(), lower_prefix.end(), lower_prefix.begin(), ::tolower);
+
+    for (const auto& cmd : commands) {
+        std::string lower_cmd = cmd;
+        std::transform(lower_cmd.begin(), lower_cmd.end(), lower_cmd.begin(), ::tolower);
+        if (lower_cmd.rfind(lower_prefix, 0) == 0) {
+            matches.push_back(cmd);
+        }
+    }
+    return matches;
+}
+
+
+
+
 int TuiApp::Run() {
     (void)Color::EnableVirtualTerminalColors();
     PrintWelcome();
@@ -84,14 +137,70 @@ int TuiApp::Run() {
 
     while (1) {
         std::cout << "\n" << Color::BrightGreen << "agent> " << Color::Reset;
+        input.clear();
+        std::cout.flush();
 
-        if (!std::getline(std::cin, input)) {
-            std::cout << "\nInput closed. Bye.\n";
-            break;
+        while (true) {
+            char ch = GetChar();
+
+            // Enter 键：提交输入
+            if (ch == '\r' || ch == '\n') {
+                std::cout << '\n';
+                break;
+            }
+
+            // Backspace 键：删除
+            if (ch == 127 || ch == 8) {
+                if (!input.empty()) {
+                    input.pop_back();
+                    std::cout << "\b \b";
+                    std::cout.flush();
+                }
+                continue;
+            }
+
+            // Tab 键：补全
+            if (ch == 9) {
+                if (input.empty()) continue;
+
+                size_t last_space = input.find_last_of(" \t");
+                std::string prefix = (last_space == std::string::npos)
+                                      ? input
+                                      : input.substr(last_space + 1);
+
+                if (prefix.empty()) continue;
+
+                auto matches = GetCommandSuggestions(prefix);
+
+                if (matches.size() == 1) {
+                    std::string completion = matches[0];
+                    if (last_space == std::string::npos) {
+                        input = completion;
+                    } else {
+                        input = input.substr(0, last_space + 1) + completion;
+                    }
+                    std::cout << "\r\033[K" << Color::BrightGreen << "agent> " << Color::Reset << input;
+                    std::cout.flush();
+                } else if (matches.size() > 1) {
+                    std::cout << "\n";
+                    for (const auto& cmd : matches) {
+                        std::cout << "  " << cmd << "\n";
+                    }
+                    std::cout << Color::BrightGreen << "agent> " << Color::Reset << input;
+                    std::cout.flush();
+                }
+                continue;
+            }
+
+            // 普通可打印字符
+            if (ch >= 32 && ch < 127) {
+                input.push_back(ch);
+                std::cout << ch;
+                std::cout.flush();
+            }
         }
-        if (input.empty()) {
-            continue;
-        }
+
+        if (input.empty()) continue;
         if (input == "exit" || input == "quit") {
             std::cout << Color::BrightGreen << "Bye.\n" << Color::Reset;
             break;
