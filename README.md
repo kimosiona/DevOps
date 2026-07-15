@@ -23,7 +23,8 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 - Web Search 支持 Mock 和百炼 Provider，并包含超时与重试。
 - MCP 支持服务列表、工具发现和调用；本地 `demo` Server 可稳定演示。
 - History、Replay、Rerun、Context 和结构化执行日志可用。
-- GitLab CI 当前执行配置、编译和全部 CoreTests。
+- GitLab CI 使用独立的 Build、Test、Deploy 阶段；构建产物通过 artifact 传递，
+  默认分支和 Tag 自动部署，功能分支可手动部署。
 
 ## Next Milestone
 
@@ -85,6 +86,31 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ./build/devops_app
 ```
+
+## GitLab CI/CD
+
+Pipeline 按以下顺序执行：
+
+```text
+build_project -> test_project -> deploy_local
+```
+
+- `build_project` 只负责配置和编译，并保存 `devops_app`、测试程序和 MCP 测试服务，
+  artifact 保留一周。
+- `test_project` 在独立的 `build-test` 目录重新构建测试目标并运行 CTest，避免
+  Shell Runner 工作目录和 artifact 下载状态互相影响。测试失败会直接令 Pipeline 失败。
+- `deploy_local` 只有在 Build/Test 成功后才能运行。默认分支与 Tag 自动部署，其他分支
+  显示为可选的手动 Job；产物部署到 Runner 的
+  `/tmp/devops_app/$CI_PROJECT_PATH_SLUG`，并保留按 Commit SHA 划分的 release。
+
+本地验证部署脚本：
+
+```bash
+scripts/deploy-local.sh build/devops_app /tmp/devops_app/local local-test
+```
+
+Ansible 入口仍位于 `deploy/ansible/playbook.yml`。它现在会严格检查构建产物和部署结果，
+不再忽略复制失败；需要 Runner 预先安装 `ansible-playbook` 后再接入 CI Job。
 
 基础演示命令：
 
