@@ -22,7 +22,10 @@ TuiApp -> Agent -> Task -> ToolDispatcher -> PermissionManager -> Tool
 ## Snapshot: 2026-07-15
 
 `main` contains the complete basic AI Coding Agent loop. The practical
-baseline is beyond the original milestone document:
+baseline is beyond the original milestone document. The current branch
+`codex/fix-ci-deploy-authorization` also contains two pending CI repairs
+(`82ac495` and `4042b37`); merge that branch before relying on the new deploy
+and merge-request behavior on `main`.
 
 - Local file tools work: `read`, `write`, `edit`.
 - `write` and `edit` generate an in-memory unified diff; `diff` shows the
@@ -62,9 +65,15 @@ baseline is beyond the original milestone document:
   with `DEEPSEEK_TIMEOUT_SECONDS` and `DEEPSEEK_RETRIES`. Oversized individual
   tool results are truncated before being sent back to the model.
 - GitLab CI uses the project macOS shell runner tagged `mac-shell` and runs
-  CMake configure, build, and CTest. `deploy_local` rebuilds `devops_app` in
-  its own directory after tests rather than downloading a build artifact: this
-  avoids the GitLab artifact-download 403 seen on the local runner.
+  CMake configure, build, and CTest. On the current CI repair branch,
+  `deploy_local` rebuilds `devops_app` in `build-deploy` after tests rather
+  than downloading a build artifact: this avoids the GitLab artifact-download
+  403 seen on the local runner.
+- On this GitLab instance, a source-branch commit can create both a passing
+  branch pipeline and a duplicate `merge_request_event` pipeline that reports
+  a CI configuration error. The CI repair branch explicitly skips the latter;
+  the source-branch pipeline remains the Merge Request's single build/test
+  check, and a post-merge `main` pipeline still runs automatically.
 - `ci diagnose <job-log-file>` reads evidence through `ToolDispatcher` and
   `PermissionManager`, then uses the side-effect-free
   `RuleBasedCiDiagnosisEngine`. Initial findings cover Docker image pulls,
@@ -131,6 +140,46 @@ Equivalent helper scripts are available:
 `CMakeLists.txt` must list every new `.cpp` file. In particular,
 `src/tui/DiffRenderer.cpp` and `src/tui/TuiRenderer.cpp` are both required for
 the current TUI/Diff implementation.
+
+## GitLab CI/CD Baseline
+
+The project pipeline is intentionally:
+
+```text
+build_project -> test_project -> deploy_local
+```
+
+- `build_project` compiles the project. `test_project` rebuilds only the test
+  target in `build-test` and runs CTest. Neither job needs an artifact from the
+  other job.
+- `deploy_local` needs successful `test_project`, then configures and builds
+  `devops_app` in `build-deploy` before calling `scripts/deploy-local.sh`.
+  Do not reintroduce `needs: { job: build_project, artifacts: true }` unless
+  artifact authorization has been verified: the project runner received a
+  coordinator `403 Forbidden` before the deploy script could start.
+- Default-branch and tag pipelines deploy automatically. Other branch
+  pipelines expose deploy as an allowed-failure manual job, so a green feature
+  branch pipeline normally shows deploy as skipped.
+- `.gitlab-ci.yml` suppresses `merge_request_event` pipelines. This is
+  deliberate for the current GitLab instance: the ordinary branch pipeline
+  already validates the same source SHA, while the extra MR pipeline was
+  rejected as a CI configuration error.
+
+For a CI-only smoke check, validate both the YAML and the exact deploy path:
+
+```bash
+ruby -e 'require "yaml"; YAML.load_file(".gitlab-ci.yml"); puts "GitLab YAML syntax: OK"'
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+cmake -S . -B build-deploy
+cmake --build build-deploy --target devops_app
+scripts/deploy-local.sh build-deploy/devops_app /tmp/devops-ci-smoke ci-smoke
+```
+
+`gitlab-runner verify` should report the macOS shell runner as valid and alive.
+After a CI configuration change, push a feature branch first: expect build and
+test to pass, then merge to `main` to verify the automatic deploy job.
 
 ## Working Demo Commands
 
@@ -230,16 +279,19 @@ permission policy. Other MCP calls should preserve explicit permission checks.
 
 ## Current Follow-up Priorities
 
-1. Keep the two tracks independent: TUI may display a diagnosis report but
+1. Merge `codex/fix-ci-deploy-authorization`, then verify its `main` pipeline
+   reaches a successful automatic `deploy_local` job. Do not judge the repair
+   from historical failed pipelines; they remain red records.
+2. Keep the two tracks independent: TUI may display a diagnosis report but
    must not contain diagnosis rules; the diagnosis engine must not render ANSI
    output.
-2. Add a GitLab evidence collector for pipeline/job metadata and logs. It must
+3. Add a GitLab evidence collector for pipeline/job metadata and logs. It must
    remain outside `CiDiagnosisEngine` and preserve permission/error handling.
-3. Expand diagnosis rules with GitLab YAML validation, artifacts/cache, disk
+4. Expand diagnosis rules with GitLab YAML validation, artifacts/cache, disk
    exhaustion, and platform-specific compiler failures.
-4. Add focused tests for every new deterministic diagnosis finding. Keep Mock
+5. Add focused tests for every new deterministic diagnosis finding. Keep Mock
    Web Search and demo MCP as reliable demos.
-5. Fix the existing clang-format failure in
+6. Fix the existing clang-format failure in
    `include/tools/BailianWebSearchProvider.h`, and keep README/design/milestones
    aligned with actual merged code.
 
@@ -257,6 +309,10 @@ ctest --test-dir build --output-on-failure
 Then manually run the relevant TUI command. For a merge involving Diff or
 ViewModel code, at minimum test `write -> diff`; for Web/MCP code test the
 mock/demo path before relying on external services.
+
+For a GitLab CI change, also run the CI smoke commands above. A feature-branch
+pipeline is complete when build/test pass and its manual deploy job is skipped;
+the deploy job itself must be verified after the branch is merged to `main`.
 
 The code style is Google-based `.clang-format`. If `clang-format` is available,
 check with:

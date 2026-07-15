@@ -132,6 +132,26 @@ TUI -> Agent -> ToolDispatcher -> PermissionManager -> McpClient -> MCP Tool -> 
 - 执行包含 `rm`、`chmod`、`sudo` 等命令。
 - 访问敏感路径。
 
+### CI Diagnosis
+
+CI 诊断严格分为“采集”和“分析”两层：
+
+```text
+ci diagnose <job-log-file>
+  -> ToolDispatcher -> PermissionManager -> FileReadTool
+  -> CiDiagnosisRequest -> RuleBasedCiDiagnosisEngine
+
+ci diagnose gitlab <job-id>
+  -> ToolDispatcher -> PermissionManager -> GitLabCiEvidenceCollector
+  -> Job metadata + Pipeline metadata + Job trace
+  -> CiDiagnosisRequest -> RuleBasedCiDiagnosisEngine
+```
+
+`GitLabCiEvidenceCollector` 只负责只读 HTTP 请求、重试、响应边界和证据整理。它从进程
+环境读取 API 地址、项目与令牌，绝不把令牌写入输出。`RuleBasedCiDiagnosisEngine` 只分析
+`CiDiagnosisRequest`，不读取文件、不访问网络、不修改 Pipeline。Trace 或 Pipeline 元数据
+读取失败时，采集器仍保留可用证据并把报告标记为不完整，避免把不充分的判断伪装成结论。
+
 ### Storage
 
 初期建议使用 JSON。
@@ -193,5 +213,5 @@ data/
 | MCP | stdio 工具发现、调用和权限检查已运行 | 扩展更多 MCP Server 配置 |
 | Web | Mock 与百炼 Provider 已运行；百炼负责真实搜索 | 增加缓存与重试策略 |
 | AI | `Agent` 已接入 `LlmClient`/DeepSeek；自然语言任务没有固定全局轮数上限，Web Search 通过有效结果/空结果收敛策略防止循环 | 扩展工具覆盖和模型 Provider，同时保持 `ToolDispatcher`/`PermissionManager` 风险控制 |
-| CI Diagnosis | `ci diagnose <log>` 已通过规则引擎输出状态、根因、证据、可重试判断和建议 | 接入 GitLab API 自动采集 Job 日志，并扩展规则库 |
+| CI Diagnosis | `ci diagnose <log>` 支持离线日志；`ci diagnose gitlab <job-id>` 可在确认后采集 GitLab Job/Pipeline/Trace，并输出证据化报告 | 接入 GitLab 项目/分支最近失败 Job 发现和本地复现命令生成 |
 | Permission | 已统一拦截工具风险 | 不让 Skill/MCP 绕过 |
