@@ -109,7 +109,7 @@ int TuiApp::Run() {
         auto task = agent_.CreateTask(input);
         task = agent_.RunTask(task);
 
-        if (task.status == agent::TaskStatus::NeedPermission) {
+        while (task.status == agent::TaskStatus::NeedPermission) {
             const auto& request = task.permission_request;
 
             std::cout << "\n"
