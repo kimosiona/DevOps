@@ -48,7 +48,13 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 
 ### 2. CI Diagnosis
 
-目标是对 GitLab Job、CMake、编译器和 CTest 日志给出结构化诊断：
+首版已经实现。将 GitLab Job 日志保存为文本文件后运行：
+
+```text
+ci diagnose job.log
+```
+
+命令会给出：
 
 - 失败摘要和运行状态；
 - 根因、严重级别和对应证据；
@@ -58,6 +64,11 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 统一接口：[include/diagnostics/CiDiagnosis.h](include/diagnostics/CiDiagnosis.h)。诊断引擎
 只能分析传入的 `CiEvidence`；收集日志、读取文件、执行 Shell 必须通过
 `ToolDispatcher -> PermissionManager`。
+
+具体实现位于
+[include/diagnostics/RuleBasedCiDiagnosisEngine.h](include/diagnostics/RuleBasedCiDiagnosisEngine.h)。
+它是确定性、无网络、无副作用的规则引擎；当前命令读取本地日志，后续可以在不修改规则
+接口的前提下接入 GitLab API 或粘贴日志。
 
 ## Requirements
 
@@ -108,6 +119,7 @@ read README.md
 write demo-output.txt hello
 diff
 shell ls
+ci diagnose job.log
 skill web_search CMake build
 mcp servers
 mcp tools

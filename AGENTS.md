@@ -58,15 +58,13 @@ baseline is beyond the original milestone document:
 - DeepSeek requests default to a 45-second timeout and one retry, configurable
   with `DEEPSEEK_TIMEOUT_SECONDS` and `DEEPSEEK_RETRIES`. Oversized individual
   tool results are truncated before being sent back to the model.
-- GitLab CI uses separate `build`, `test`, and `deploy` stages on the project
-  macOS shell runner tagged `mac-shell`. Build executables are passed through
-  artifacts; Test rebuilds the test target in an isolated `build-test`
-  directory; Deploy publishes the application from the same commit under
-  `/tmp/devops_app/$CI_PROJECT_PATH_SLUG`. Default-branch and
-  tag deployments are automatic, while feature-branch deployments are manual.
-- `scripts/deploy-local.sh` is the reliable CI deployment path. The Ansible
-  playbook is strict as well, but requires `ansible-playbook` to be installed
-  on the runner before it is wired into the GitLab job.
+- GitLab CI uses the project macOS shell runner tagged `mac-shell` and runs
+  CMake configure, build, and CTest.
+- `ci diagnose <job-log-file>` reads evidence through `ToolDispatcher` and
+  `PermissionManager`, then uses the side-effect-free
+  `RuleBasedCiDiagnosisEngine`. Initial findings cover Docker image pulls,
+  runner/tag pending jobs, network failures, dependencies, CMake, compilation,
+  and CTest. The TUI renders a concise CI diagnosis panel plus the full report.
 
 The next product milestone has exactly two feature tracks:
 
@@ -227,20 +225,16 @@ permission policy. Other MCP calls should preserve explicit permission checks.
 
 ## Current Follow-up Priorities
 
-1. Implement the TUI Dashboard through `TuiDashboard.h`. First deliver a
-   deterministic renderer and tests; then connect it to `TuiApp`.
-2. Implement the CI diagnosis engine through `CiDiagnosis.h`. Start with
-   CMake/compiler, CTest, Docker image pull, runner/tag, network timeout, and
-   missing dependency patterns.
-3. Add a controller/command such as `doctor ci <log-file>` only after the
-   diagnosis engine is tested. Evidence collection must route through
-   `ToolDispatcher` and `PermissionManager`.
-4. Keep the two tracks independent: TUI may display a diagnosis report but
+1. Keep the two tracks independent: TUI may display a diagnosis report but
    must not contain diagnosis rules; the diagnosis engine must not render ANSI
    output.
-5. Add focused tests for dashboard rendering/input mapping and deterministic
-   diagnosis findings. Keep Mock Web Search and demo MCP as reliable demos.
-6. Fix the existing clang-format failure in
+2. Add a GitLab evidence collector for pipeline/job metadata and logs. It must
+   remain outside `CiDiagnosisEngine` and preserve permission/error handling.
+3. Expand diagnosis rules with GitLab YAML validation, artifacts/cache, disk
+   exhaustion, and platform-specific compiler failures.
+4. Add focused tests for every new deterministic diagnosis finding. Keep Mock
+   Web Search and demo MCP as reliable demos.
+5. Fix the existing clang-format failure in
    `include/tools/BailianWebSearchProvider.h`, and keep README/design/milestones
    aligned with actual merged code.
 
