@@ -65,6 +65,13 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 - Windows: MSVC 2022
 - macOS: Apple Clang
 - Linux: GCC
+- `replxx` installed with the project overlay port; it provides UTF-8 line editing and Tab completion
+
+For the current MinGW setup, install `replxx` once before configuring:
+
+```powershell
+C:\Dev\vcpkg\vcpkg.exe install --classic --overlay-ports=.\vcpkg-ports replxx:x64-mingw-dynamic
+```
 
 ## Build
 

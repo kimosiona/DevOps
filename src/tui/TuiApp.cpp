@@ -1,11 +1,4 @@
 
-#ifdef _WIN32
-#include <conio.h>
-#include <windows.h>
-#else
-#include <termios.h>
-#include <unistd.h>
-#endif
 #include <algorithm>
 
 #include "tui/TuiApp.h"
@@ -16,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <replxx.hxx>
 #include <string>
 #include <vector>
 
@@ -208,24 +202,6 @@ void PrintDashboard(const devops::tui::TuiDashboardViewModel& model) {
 
 namespace devops::tui {
 
-char TuiApp::GetChar() const {
-#ifdef _WIN32
-    return static_cast<char>(_getch());
-#else
-    struct termios oldt, newt;
-    char ch;
-    tcgetattr(STDIN_FILENO, &oldt);
-    newt = oldt;
-    newt.c_lflag &= ~(ICANON | ECHO);
-    tcsetattr(STDIN_FILENO, TCSANOW, &newt);
-    read(STDIN_FILENO, &ch, 1);
-    tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
-    return ch;
-#endif
-}
-
-
-
 std::vector<std::string> TuiApp::GetCommandSuggestions(const std::string& prefix) const {
     const std::vector<std::string> commands = {
         "help", "read", "write", "edit", "shell", "list", "ls",
@@ -254,74 +230,38 @@ int TuiApp::Run() {
     (void)Color::EnableVirtualTerminalColors();
     PrintWelcome();
 
+    replxx::Replxx repl;
+    repl.set_completion_callback(
+        [this](const std::string& context, int& context_length) {
+            const std::size_t last_space = context.find_last_of(" \t");
+            const std::string prefix =
+                last_space == std::string::npos ? context : context.substr(last_space + 1);
+
+            replxx::Replxx::completions_t completions;
+            if (prefix.empty()) {
+                return completions;
+            }
+            const auto suggestions = GetCommandSuggestions(prefix);
+            if (!suggestions.empty()) {
+                context_length = static_cast<int>(prefix.size());
+            }
+            for (const auto& suggestion : suggestions) {
+                completions.emplace_back(suggestion);
+            }
+            return completions;
+        });
+
     std::string input;
 
     while (1) {
-        std::cout << "\n" << Color::BrightGreen << "agent> " << Color::Reset;
-        input.clear();
-        std::cout.flush();
-
-        while (true) {
-            char ch = GetChar();
-
-            // Enter 键：提交输入
-            if (ch == '\r' || ch == '\n') {
-                std::cout << '\n';
-                break;
-            }
-
-            // Backspace 键：删除
-            if (ch == 127 || ch == 8) {
-                if (!input.empty()) {
-                    input.pop_back();
-                    std::cout << "\b \b";
-                    std::cout.flush();
-                }
-                continue;
-            }
-
-            // Tab 键：补全
-            if (ch == 9) {
-                if (input.empty()) continue;
-
-                size_t last_space = input.find_last_of(" \t");
-                std::string prefix = (last_space == std::string::npos)
-                                      ? input
-                                      : input.substr(last_space + 1);
-
-                if (prefix.empty()) continue;
-
-                auto matches = GetCommandSuggestions(prefix);
-
-                if (matches.size() == 1) {
-                    std::string completion = matches[0];
-                    if (last_space == std::string::npos) {
-                        input = completion;
-                    } else {
-                        input = input.substr(0, last_space + 1) + completion;
-                    }
-                    std::cout << "\r\033[K" << Color::BrightGreen << "agent> " << Color::Reset << input;
-                    std::cout.flush();
-                } else if (matches.size() > 1) {
-                    std::cout << "\n";
-                    for (const auto& cmd : matches) {
-                        std::cout << "  " << cmd << "\n";
-                    }
-                    std::cout << Color::BrightGreen << "agent> " << Color::Reset << input;
-                    std::cout.flush();
-                }
-                continue;
-            }
-
-            // 普通可打印字符
-            if (ch >= 32 && ch < 127) {
-                input.push_back(ch);
-                std::cout << ch;
-                std::cout.flush();
-            }
+        const char* line = repl.input("agent> ");
+        if (line == nullptr) {
+            break;
         }
+        input = line;
 
         if (input.empty()) continue;
+        repl.history_add(input);
         if (input == "exit" || input == "quit") {
             std::cout << Color::BrightGreen << "Bye.\n" << Color::Reset;
             break;

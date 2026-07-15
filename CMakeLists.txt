@@ -8,6 +8,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(CURL REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
+find_package(Threads REQUIRED)
+find_package(replxx CONFIG REQUIRED)
 
 if(MSVC)
     add_compile_options(/utf-8)
@@ -59,7 +61,7 @@ add_executable(devops_app
     src/tui/TuiApp.cpp
 )
 
-target_link_libraries(devops_app PRIVATE devops_core)
+target_link_libraries(devops_app PRIVATE devops_core replxx::replxx)
 
 include(CTest)
 
