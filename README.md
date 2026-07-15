@@ -29,17 +29,20 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 
 下一阶段只推进两个特色方向，避免组员同时修改同一套核心代码。
 
-### 1. TUI Dashboard
+### 1. TUI Dashboard（首版已实现）
 
-目标是把当前线性输出升级为执行驾驶舱，至少展示：
+`codex/tui-dashboard` 已把当前线性输出升级为执行驾驶舱：
 
 - 项目/分支状态与 AI 运行状态；
 - 计划步骤、对话结果和工具调用时间线；
 - Diff、权限确认和 CI 诊断摘要；
 - 模型 Provider、轮次、上下文大小、耗时和网络状态。
+- 宽终端双栏、窄终端堆叠以及高度裁剪；
+- UTF-8/CJK 终端列宽处理，中文内容不会破坏面板边框。
 
 统一接口：[include/tui/TuiDashboard.h](include/tui/TuiDashboard.h)。实现者只消费
 `TuiDashboardViewModel` 并渲染终端行，不得直接调用 Agent、工具、文件或网络。
+下一步只补键盘事件循环和持续刷新，不再改动该共享 ViewModel 接口。
 
 ### 2. CI Diagnosis
 

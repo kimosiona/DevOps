@@ -27,6 +27,7 @@
 #include "tools/ToolDispatcher.h"
 #include "tools/WebSearchTool.h"
 #include "tui/TuiDashboard.h"
+#include "tui/TerminalDashboard.h"
 
 namespace {
 
@@ -43,6 +44,14 @@ std::string ReadTextFile(const std::string& path) {
     std::ifstream file(path);
     std::ostringstream content;
     content << file.rdbuf();
+    return content.str();
+}
+
+std::string JoinLines(const std::vector<std::string>& lines) {
+    std::ostringstream content;
+    for (const auto& line : lines) {
+        content << line << '\n';
+    }
     return content.str();
 }
 
@@ -131,6 +140,75 @@ int main(int argc, char* argv[]) {
     fs::remove_all("data", error_code);
     fs::remove("logs/execution.log", error_code);
     fs::remove("flow.txt", error_code);
+
+    devops::tui::TerminalDashboard dashboard;
+    devops::tui::TuiDashboardViewModel dashboard_model;
+    dashboard_model.task.project.name = "AI Coding Agent";
+    dashboard_model.task.project.path = "/workspace";
+    dashboard_model.task.project.branch = "feature/tui";
+    dashboard_model.task.plan_steps.push_back(
+        {"Inspect project", devops::tui::ViewStatus::Done});
+    dashboard_model.task.tool_calls.push_back(
+        {"read_file", "README.md", devops::tui::ViewStatus::Done, 12});
+    dashboard_model.task.output = "终端界面已就绪";
+    dashboard_model.runtime.provider = "deepseek";
+    dashboard_model.runtime.model = "deepseek-chat";
+    dashboard_model.runtime.context_chars = 2048;
+    dashboard_model.runtime.elapsed_ms = 42;
+    dashboard_model.runtime.network_status = "ready";
+
+    const auto wide_dashboard = dashboard.Render(dashboard_model, {120, 40});
+    const std::string wide_dashboard_text = JoinLines(wide_dashboard);
+    Check(wide_dashboard_text.find("PROJECT") != std::string::npos,
+          "TUI dashboard should render project information");
+    Check(wide_dashboard_text.find("终端界面已就绪") != std::string::npos,
+          "TUI dashboard should preserve UTF-8 output");
+    Check(wide_dashboard_text.find("provider=deepseek") != std::string::npos,
+          "TUI dashboard should render runtime information");
+    Check(wide_dashboard_text.find("network=ready") != std::string::npos,
+          "TUI dashboard should render network state without hiding it at normal widths");
+    Check(std::any_of(wide_dashboard.begin(), wide_dashboard.end(), [](const std::string& line) {
+              return line.find("PLAN") != std::string::npos &&
+                     line.find("TOOL TIMELINE") != std::string::npos;
+          }),
+          "wide terminals should render plan and tool timeline side by side");
+
+    dashboard_model.permission.visible = true;
+    dashboard_model.permission.request.action = "shell_exec";
+    dashboard_model.permission.request.target = "rm -rf demo";
+    dashboard_model.permission.request.risk_level = devops::permission::RiskLevel::High;
+    dashboard_model.permission.request.reason = "destructive shell command";
+    dashboard_model.task.diff = "\033[31m- old value\033[0m\n\033[32m+ new value\033[0m";
+    const std::string permission_dashboard =
+        JoinLines(dashboard.Render(dashboard_model, {80, 40}));
+    Check(permission_dashboard.find("PERMISSION REQUIRED") != std::string::npos,
+          "TUI dashboard should render permission requests in the main layout");
+    Check(permission_dashboard.find("rm -rf demo") != std::string::npos,
+          "TUI permission panel should include the protected target");
+    Check(permission_dashboard.find("- old value") != std::string::npos &&
+              permission_dashboard.find('\033') == std::string::npos,
+          "TUI dashboard should remove nested ANSI controls before sizing panel content");
+    const std::string compact_permission_dashboard =
+        JoinLines(dashboard.Render(dashboard_model, {80, 24}));
+    Check(compact_permission_dashboard.find("approve with y/yes") != std::string::npos &&
+              compact_permission_dashboard.find("provider=deepseek") != std::string::npos,
+          "compact dashboards should preserve the complete permission and runtime panels");
+
+    const auto clipped_dashboard = dashboard.Render(dashboard_model, {80, 8});
+    Check(clipped_dashboard.size() == 8,
+          "TUI dashboard should respect the detected terminal height");
+    Check(JoinLines(clipped_dashboard).find("provider=deepseek") != std::string::npos,
+          "clipped dashboards should retain the runtime status bar");
+
+    Check(dashboard.MapInput(":tab").kind == devops::tui::DashboardActionKind::FocusNext,
+          "TUI input mapper should expose focus navigation");
+    Check(dashboard.MapInput(":approve").kind ==
+              devops::tui::DashboardActionKind::ApprovePermission,
+          "TUI input mapper should expose permission approval");
+    const auto submit_action = dashboard.MapInput("read README.md");
+    Check(submit_action.kind == devops::tui::DashboardActionKind::Submit &&
+              submit_action.text == "read README.md",
+          "TUI input mapper should preserve normal commands");
 
     devops::tools::ToolDispatcher dispatcher;
 

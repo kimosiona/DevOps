@@ -1,16 +1,20 @@
 #include "tui/TuiApp.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
 
 #include "agent/Task.h"
-#include "permission/RiskLevel.h"
+#include "context/ContextManager.h"
 #include "skills/SkillRegistry.h"
 #include "storage/HistoryStorage.h"
 #include "tui/Colors.h"
-#include "tui/TuiRenderer.h"
+#include "tui/TerminalDashboard.h"
 
 namespace {
 
@@ -73,6 +77,119 @@ bool ParseToolExecutionStep(const std::string& step, devops::tui::ToolCallView& 
     return !call.tool_name.empty();
 }
 
+std::string ReadEnvironment(const char* name) {
+    const char* value = std::getenv(name);
+    return value == nullptr ? "" : value;
+}
+
+std::string ReadGitBranch() {
+    const std::string ci_branch = ReadEnvironment("CI_COMMIT_REF_NAME");
+    if (!ci_branch.empty()) {
+        return ci_branch;
+    }
+
+    std::ifstream head(".git/HEAD");
+    std::string value;
+    if (!std::getline(head, value)) {
+        return "unknown";
+    }
+
+    constexpr char kBranchPrefix[] = "ref: refs/heads/";
+    if (value.rfind(kBranchPrefix, 0) == 0) {
+        return value.substr(sizeof(kBranchPrefix) - 1);
+    }
+    return value.substr(0, std::min<std::size_t>(8, value.size()));
+}
+
+std::size_t ReadContextCharacterCount() {
+    devops::context::ContextManager context;
+    std::size_t characters = 0;
+    for (const auto& message : context.GetMessages()) {
+        characters += message.content.size();
+    }
+    return characters;
+}
+
+bool IsDiffCommand(const std::string& input) {
+    return input == "diff" || input.rfind("diff ", 0) == 0;
+}
+
+std::string NetworkStatus(const devops::agent::Task& task) {
+    if (task.status == devops::agent::TaskStatus::NeedPermission) {
+        return "waiting-permission";
+    }
+    if (task.error.find("HTTP") != std::string::npos ||
+        task.error.find("Timeout") != std::string::npos ||
+        task.error.find("timeout") != std::string::npos) {
+        return "degraded";
+    }
+    return task.status == devops::agent::TaskStatus::Failed ? "error" : "ready";
+}
+
+devops::tui::TuiDashboardViewModel BuildDashboardViewModel(
+    const devops::agent::Task& task, const std::string& input, long long elapsed_ms) {
+    devops::tui::TuiDashboardViewModel model;
+    model.task.project.name = "AI Coding Agent";
+    model.task.project.path = std::filesystem::current_path().string();
+    model.task.project.branch = ReadGitBranch();
+
+    for (const auto& step : task.steps) {
+        devops::tui::ToolCallView call;
+        if (ParseToolExecutionStep(step, call)) {
+            call.status = task.status == devops::agent::TaskStatus::Failed
+                              ? devops::tui::ViewStatus::Failed
+                              : devops::tui::ViewStatus::Done;
+            model.task.tool_calls.push_back(call);
+            continue;
+        }
+
+        devops::tui::PlanStepView plan_step;
+        plan_step.title = step;
+        plan_step.status = ToViewStatus(task.status);
+        model.task.plan_steps.push_back(plan_step);
+    }
+
+    if (model.task.plan_steps.empty()) {
+        devops::tui::PlanStepView placeholder;
+        placeholder.title = "Task executed";
+        placeholder.status = ToViewStatus(task.status);
+        model.task.plan_steps.push_back(placeholder);
+    }
+
+    model.task.output = task.result;
+    model.task.error = task.error;
+    model.task.input = input;
+    if (IsDiffCommand(input)) {
+        model.task.diff = task.result;
+        model.task.output.clear();
+    }
+
+    model.runtime.provider = ReadEnvironment("DEEPSEEK_API_KEY").empty() ? "local" : "deepseek";
+    model.runtime.model = ReadEnvironment("DEEPSEEK_MODEL");
+    if (model.runtime.model.empty()) {
+        model.runtime.model = model.runtime.provider == "deepseek" ? "deepseek-chat" : "commands";
+    }
+    model.runtime.context_chars = ReadContextCharacterCount();
+    model.runtime.elapsed_ms = elapsed_ms;
+    model.runtime.network_status = NetworkStatus(task);
+
+    if (task.status == devops::agent::TaskStatus::NeedPermission) {
+        model.permission.visible = true;
+        model.permission.request = task.permission_request;
+    }
+    return model;
+}
+
+void PrintDashboard(const devops::tui::TuiDashboardViewModel& model) {
+    devops::tui::TerminalDashboard dashboard;
+    const auto lines =
+        dashboard.Render(model, devops::tui::TerminalDashboard::DetectTerminalSize());
+    std::cout << "\033[2J\033[H";
+    for (const auto& line : lines) {
+        std::cout << line << "\n";
+    }
+}
+
 }  // namespace
 
 namespace devops::tui {
@@ -106,28 +223,18 @@ int TuiApp::Run() {
             continue;
         }
 
+        const auto started_at = std::chrono::steady_clock::now();
         auto task = agent_.CreateTask(input);
         task = agent_.RunTask(task);
 
+        const auto elapsed_ms = [&started_at]() {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(
+                       std::chrono::steady_clock::now() - started_at)
+                .count();
+        };
+
         if (task.status == agent::TaskStatus::NeedPermission) {
-            const auto& request = task.permission_request;
-
-            std::cout << "\n"
-                      << Color::BrightRed << "=== Permission Required ===" << Color::Reset << "\n";
-            std::cout << Color::Cyan << "Action:     " << Color::Reset << request.action << "\n";
-            std::cout << Color::Cyan << "Target:     " << Color::Reset << request.target << "\n";
-            std::cout << Color::Cyan << "Risk Level: " << Color::Reset;
-
-            if (request.risk_level == permission::RiskLevel::High) {
-                std::cout << Color::BrightRed;
-            } else if (request.risk_level == permission::RiskLevel::Medium) {
-                std::cout << Color::Yellow;
-            } else {
-                std::cout << Color::Green;
-            }
-            std::cout << permission::ToString(request.risk_level) << Color::Reset << "\n";
-
-            std::cout << Color::Cyan << "Reason:     " << Color::Reset << request.reason << "\n";
+            PrintDashboard(BuildDashboardViewModel(task, input, elapsed_ms()));
             std::cout << Color::Yellow << "Allow this operation? [y/N]: " << Color::Reset;
 
             std::string answer;
@@ -138,42 +245,7 @@ int TuiApp::Run() {
             }
         }
 
-        TuiViewModel vm;
-        vm.project.name = "AI Agent";
-        vm.project.path = std::filesystem::current_path().string();
-
-        for (const auto& step : task.steps) {
-            PlanStepView plan_step;
-            plan_step.title = step;
-            plan_step.status = ToViewStatus(task.status);
-            vm.plan_steps.push_back(plan_step);
-        }
-
-        if (vm.plan_steps.empty()) {
-            PlanStepView placeholder;
-            placeholder.title = "Task executed";
-            placeholder.status = ToViewStatus(task.status);
-            vm.plan_steps.push_back(placeholder);
-        }
-
-        for (const auto& step : task.steps) {
-            ToolCallView call;
-            if (ParseToolExecutionStep(step, call)) {
-                call.status = ToViewStatus(task.status);
-                vm.tool_calls.push_back(call);
-            }
-        }
-
-        vm.output = task.result;
-        vm.error = task.error;
-        vm.input = input;
-        TuiRenderer renderer;
-        auto lines = renderer.Render(vm);
-
-        std::cout << "\033[2J\033[H";
-        for (const auto& line : lines) {
-            std::cout << line << "\n";
-        }
+        PrintDashboard(BuildDashboardViewModel(task, input, elapsed_ms()));
     }
     return 0;
 }
