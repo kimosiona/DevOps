@@ -29,10 +29,9 @@ test_project:
     - job: build_project
       artifacts: true
   script:
-    - cmake -S . -B build
     - chmod +x build/devops_tests build/mcp_test_server
     - test -x build/devops_tests
-    - ctest --test-dir build --output-on-failure
+    - ./build/devops_tests
 
 deploy_local:
   stage: deploy

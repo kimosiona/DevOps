@@ -60,8 +60,8 @@ baseline is beyond the original milestone document:
   tool results are truncated before being sent back to the model.
 - GitLab CI uses separate `build`, `test`, and `deploy` stages on the project
   macOS shell runner tagged `mac-shell`. Build executables are passed through
-  artifacts; Test consumes them and runs CTest; Deploy publishes the validated
-  application under `/tmp/devops_app/$CI_PROJECT_PATH_SLUG`. Default-branch and
+  artifacts; Test directly runs the artifact `devops_tests`; Deploy publishes
+  the validated application under `/tmp/devops_app/$CI_PROJECT_PATH_SLUG`. Default-branch and
   tag deployments are automatic, while feature-branch deployments are manual.
 - `scripts/deploy-local.sh` is the reliable CI deployment path. The Ansible
   playbook is strict as well, but requires `ansible-playbook` to be installed
