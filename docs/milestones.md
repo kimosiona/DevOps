@@ -52,3 +52,12 @@
 - Jenkins 自动构建与测试。
 - SonarQube 静态分析。
 - Ansible 自动部署。
+
+## M9: TUI Dashboard 与 CI 诊断
+
+- [x] 以共享 ViewModel 渲染任务、工具时间线、Diff、权限和 CI 诊断摘要。
+- [x] 对本地 Job 日志给出确定性的根因、证据、可重试判断和建议操作。
+- [x] 在显式确认后从 GitLab API 采集 Job/Pipeline 元数据与 Trace，再复用同一诊断引擎。
+- [x] 覆盖 GitLab YAML、Artifact/Cache、磁盘空间与平台工具链等常见失败。
+- [ ] 自动发现项目或分支最近失败的 Job。
+- [ ] 从证据生成可执行的本地复现计划，并在用户确认后运行验证。

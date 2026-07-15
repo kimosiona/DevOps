@@ -3,18 +3,21 @@
 #include <cctype>
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <system_error>
 #include <unordered_set>
 
 #include "context/ContextManager.h"
+#include "diagnostics/GitLabCiEvidenceCollector.h"
 #include "diagnostics/RuleBasedCiDiagnosisEngine.h"
 #include "storage/HistoryStorage.h"
 #include "storage/ReplayService.h"
 #include "tools/FileEditTool.h"
 #include "tools/FileReadTool.h"
 #include "tools/FileWriteTool.h"
+#include "tools/HttpClient.h"
 #include "tools/ShellTool.h"
 #include "tools/ToolResult.h"
 #include "tools/WebSearchTool.h"
@@ -236,6 +239,17 @@ bool TryParseCiDiagnosisCommand(const std::string& input, std::string& path) {
     return !path.empty();
 }
 
+bool TryParseGitLabCiDiagnosisCommand(const std::string& input, std::string& job_id) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "ci diagnose gitlab ";
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    job_id = Trim(trimmed.substr(prefix.size()));
+    return !job_id.empty() && job_id.find_first_of(" \t\n\r") == std::string::npos;
+}
+
 std::string McpBaseToolName(const std::string& tool_name) {
     const auto separator = tool_name.rfind('.');
     std::string base_name =
@@ -418,8 +432,19 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
 
     if (Trim(input) == "ci diagnose") {
         ToolResult result;
-        result.error = "Usage: ci diagnose <job-log-file>";
+        result.error = "Usage: ci diagnose <job-log-file> | ci diagnose gitlab <job-id>";
         return result;
+    }
+
+    if (Trim(input) == "ci diagnose gitlab") {
+        ToolResult result;
+        result.error = "Usage: ci diagnose gitlab <job-id>";
+        return result;
+    }
+
+    std::string gitlab_job_id;
+    if (TryParseGitLabCiDiagnosisCommand(input, gitlab_job_id)) {
+        return ExecuteGitLabCiDiagnosis(gitlab_job_id, permission_approved);
     }
 
     std::string ci_log_path;
@@ -833,6 +858,53 @@ ToolResult ToolDispatcher::ExecuteCiDiagnosis(const std::string& path,
     return result;
 }
 
+ToolResult ToolDispatcher::ExecuteGitLabCiDiagnosis(const std::string& job_id,
+                                                    bool permission_approved) const {
+    const diagnostics::GitLabCiConfig config = diagnostics::ReadGitLabCiConfigFromEnvironment();
+    diagnostics::GitLabCiEvidenceCollector collector(
+        config, std::make_shared<CurlHttpClient>(config.timeout_seconds));
+
+    ToolResult result;
+    const std::string configuration_error = collector.ValidateConfiguration();
+    if (!configuration_error.empty()) {
+        result.error = "GitLab CI diagnosis configuration error: " + configuration_error;
+        return result;
+    }
+
+    auto permission_request = permission_manager_.EvaluateRisk(
+        "gitlab_ci_read", "project=" + config.project_id + ", job=" + job_id);
+    permission_request.action = "gitlab_ci_read";
+    permission_request.reason =
+        "Read GitLab job metadata, pipeline metadata, and job trace through the configured API.";
+    if (!permission_manager_.IsAutoApproved(permission_request) && !permission_approved) {
+        return NeedPermissionResult(permission_request);
+    }
+
+    const auto started_at = std::chrono::steady_clock::now();
+    const auto collection = collector.Collect({job_id, kMaxCiEvidenceChars});
+    if (!collection.success) {
+        result.error = "GitLab CI evidence collection failed: " + collection.error;
+        MarkExecution(result, "GitLabCiEvidenceCollector", "job_id=" + job_id, started_at);
+        return result;
+    }
+
+    diagnostics::RuleBasedCiDiagnosisEngine engine;
+    const auto report = engine.Diagnose(collection.diagnosis_request);
+    std::ostringstream output;
+    output << diagnostics::FormatCiDiagnosisReport(report, collection.diagnosis_request);
+    if (!collection.warnings.empty()) {
+        output << "Evidence collection warnings:\n";
+        for (const auto& warning : collection.warnings) {
+            output << "  - " << warning << "\n";
+        }
+    }
+
+    result.success = true;
+    result.output = output.str();
+    MarkExecution(result, "GitLabCiEvidenceCollector", "job_id=" + job_id, started_at);
+    return result;
+}
+
 ToolResult ToolDispatcher::ExecuteWebSearch(const std::string& query) const {
     const auto started_at = std::chrono::steady_clock::now();
 
@@ -956,14 +1028,18 @@ ToolResult ToolDispatcher::ExecuteMcpCall(const std::string& tool_name,
 }
 
 ToolResult ToolDispatcher::ExecutePwd() const {
+
     ToolResult result;
     result.success = true;
     result.output = "Current directory: " + shell_working_directory_.string();
     return result;
 }
 
-
 ToolResult ToolDispatcher::ExecuteList(const std::string& path) const {
+
+
+
+
     const auto started_at = std::chrono::steady_clock::now();
 
     ToolResult result;
@@ -1017,9 +1093,5 @@ ToolResult ToolDispatcher::ExecuteList(const std::string& path) const {
     MarkExecution(result, "ListTool", "path=" + path, started_at);
     return result;
 }
-
-
-
-
 
 }  // namespace devops::tools
