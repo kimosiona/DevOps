@@ -1,15 +1,12 @@
-
-#include <algorithm>
-
 #include "tui/TuiApp.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <replxx.hxx>
 #include <string>
 #include <vector>
 
@@ -18,6 +15,7 @@
 #include "skills/SkillRegistry.h"
 #include "storage/HistoryStorage.h"
 #include "tui/Colors.h"
+#include "tui/LineEditor.h"
 #include "tui/TerminalDashboard.h"
 
 namespace {
@@ -137,8 +135,9 @@ std::string NetworkStatus(const devops::agent::Task& task) {
     return task.status == devops::agent::TaskStatus::Failed ? "error" : "ready";
 }
 
-devops::tui::TuiDashboardViewModel BuildDashboardViewModel(
-    const devops::agent::Task& task, const std::string& input, long long elapsed_ms) {
+devops::tui::TuiDashboardViewModel BuildDashboardViewModel(const devops::agent::Task& task,
+                                                           const std::string& input,
+                                                           long long elapsed_ms) {
     devops::tui::TuiDashboardViewModel model;
     model.task.project.name = "AI Coding Agent";
     model.task.project.path = std::filesystem::current_path().string();
@@ -204,18 +203,19 @@ namespace devops::tui {
 
 std::vector<std::string> TuiApp::GetCommandSuggestions(const std::string& prefix) const {
     const std::vector<std::string> commands = {
-        "help", "read", "write", "edit", "shell", "list", "ls",
-        "pwd", "clear", "cls", "web", "skill", "history",
-        "replay", "rerun", "context", "mcp", "exit"
-    };
+        "help",    "read",   "write", "edit",    "shell", "list",  "ls",
+        "pwd",     "clear",  "cls",   "diff",    "web",   "skill", "skills",
+        "history", "replay", "rerun", "context", "mcp",   "exit",  "quit"};
 
     std::vector<std::string> matches;
     std::string lower_prefix = prefix;
-    std::transform(lower_prefix.begin(), lower_prefix.end(), lower_prefix.begin(), ::tolower);
+    std::transform(lower_prefix.begin(), lower_prefix.end(), lower_prefix.begin(),
+                   [](unsigned char character) { return std::tolower(character); });
 
     for (const auto& cmd : commands) {
         std::string lower_cmd = cmd;
-        std::transform(lower_cmd.begin(), lower_cmd.end(), lower_cmd.begin(), ::tolower);
+        std::transform(lower_cmd.begin(), lower_cmd.end(), lower_cmd.begin(),
+                       [](unsigned char character) { return std::tolower(character); });
         if (lower_cmd.rfind(lower_prefix, 0) == 0) {
             matches.push_back(cmd);
         }
@@ -223,45 +223,24 @@ std::vector<std::string> TuiApp::GetCommandSuggestions(const std::string& prefix
     return matches;
 }
 
-
-
-
 int TuiApp::Run() {
     (void)Color::EnableVirtualTerminalColors();
     PrintWelcome();
 
-    replxx::Replxx repl;
-    repl.set_completion_callback(
-        [this](const std::string& context, int& context_length) {
-            const std::size_t last_space = context.find_last_of(" \t");
-            const std::string prefix =
-                last_space == std::string::npos ? context : context.substr(last_space + 1);
-
-            replxx::Replxx::completions_t completions;
-            if (prefix.empty()) {
-                return completions;
-            }
-            const auto suggestions = GetCommandSuggestions(prefix);
-            if (!suggestions.empty()) {
-                context_length = static_cast<int>(prefix.size());
-            }
-            for (const auto& suggestion : suggestions) {
-                completions.emplace_back(suggestion);
-            }
-            return completions;
-        });
+    LineEditor line_editor(
+        [this](const std::string& prefix) { return GetCommandSuggestions(prefix); });
 
     std::string input;
 
     while (1) {
-        const char* line = repl.input("agent> ");
-        if (line == nullptr) {
+        std::cout << '\n';
+        const auto line = line_editor.ReadLine(Color::BrightGreen + "agent> " + Color::Reset);
+        if (!line.has_value()) {
             break;
         }
-        input = line;
+        input = *line;
 
         if (input.empty()) continue;
-        repl.history_add(input);
         if (input == "exit" || input == "quit") {
             std::cout << Color::BrightGreen << "Bye.\n" << Color::Reset;
             break;
