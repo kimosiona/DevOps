@@ -27,11 +27,11 @@ test_project:
   stage: test
   needs:
     - job: build_project
-      artifacts: true
+      artifacts: false
   script:
-    - chmod +x build/devops_tests build/mcp_test_server
-    - test -x build/devops_tests
-    - ./build/devops_tests
+    - cmake -S . -B build-test
+    - cmake --build build-test --target devops_tests
+    - ctest --test-dir build-test --output-on-failure
 
 deploy_local:
   stage: deploy
