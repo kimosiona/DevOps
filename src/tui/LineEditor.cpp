@@ -51,9 +51,12 @@ bool CanReadConsoleEvents() {
            GetConsoleMode(input_handle, &console_mode) != 0;
 }
 
+bool HasRecordedControl(const KEY_EVENT_RECORD& key_event) {
+    return (key_event.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) != 0;
+}
+
 bool IsControlPressed(const KEY_EVENT_RECORD& key_event) {
-    const bool recorded_control =
-        (key_event.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) != 0;
+    const bool recorded_control = HasRecordedControl(key_event);
     const bool physical_control = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
     return recorded_control || physical_control;
 }
@@ -89,7 +92,7 @@ InputEvent ReadInputEvent() {
         const bool control_pressed = IsControlPressed(key_event);
         const wchar_t character = key_event.uChar.UnicodeChar;
 
-        if (control_pressed && key_event.wVirtualKeyCode == 'C') {
+        if (HasRecordedControl(key_event) && key_event.wVirtualKeyCode == 'C') {
             std::raise(SIGINT);
             return {InputKind::Ignore, {}};
         }
