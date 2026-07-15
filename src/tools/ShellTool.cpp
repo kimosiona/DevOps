@@ -97,6 +97,97 @@ std::string TranslateCommand(const std::string& command) {
     return command;
 }
 
+bool IsValidUtf8(const std::string& text) {
+    for (std::size_t index = 0; index < text.size();) {
+        const unsigned char byte = static_cast<unsigned char>(text[index]);
+        if (byte <= 0x7F) {
+            ++index;
+            continue;
+        }
+
+        std::size_t sequence_length = 0;
+        if (byte >= 0xC2 && byte <= 0xDF) {
+            sequence_length = 2;
+        } else if (byte >= 0xE0 && byte <= 0xEF) {
+            sequence_length = 3;
+        } else if (byte >= 0xF0 && byte <= 0xF4) {
+            sequence_length = 4;
+        } else {
+            return false;
+        }
+
+        if (index + sequence_length > text.size()) {
+            return false;
+        }
+
+        const unsigned char second_byte = static_cast<unsigned char>(text[index + 1]);
+        if (second_byte < 0x80 || second_byte > 0xBF ||
+            (byte == 0xE0 && second_byte < 0xA0) ||
+            (byte == 0xED && second_byte > 0x9F) ||
+            (byte == 0xF0 && second_byte < 0x90) ||
+            (byte == 0xF4 && second_byte > 0x8F)) {
+            return false;
+        }
+
+        for (std::size_t offset = 2; offset < sequence_length; ++offset) {
+            const unsigned char continuation = static_cast<unsigned char>(text[index + offset]);
+            if (continuation < 0x80 || continuation > 0xBF) {
+                return false;
+            }
+        }
+
+        index += sequence_length;
+    }
+
+    return true;
+}
+
+std::string ConvertToUtf8(const std::string& text, UINT code_page) {
+    const int wide_length = MultiByteToWideChar(code_page, 0, text.data(),
+                                                 static_cast<int>(text.size()), nullptr, 0);
+    if (wide_length <= 0) {
+        return "";
+    }
+
+    std::wstring wide_text(static_cast<std::size_t>(wide_length), L'\0');
+    if (MultiByteToWideChar(code_page, 0, text.data(), static_cast<int>(text.size()),
+                            wide_text.data(), wide_length) <= 0) {
+        return "";
+    }
+
+    const int utf8_length =
+        WideCharToMultiByte(CP_UTF8, 0, wide_text.data(), wide_length, nullptr, 0, nullptr, nullptr);
+    if (utf8_length <= 0) {
+        return "";
+    }
+
+    std::string utf8_text(static_cast<std::size_t>(utf8_length), '\0');
+    if (WideCharToMultiByte(CP_UTF8, 0, wide_text.data(), wide_length, utf8_text.data(),
+                            utf8_length, nullptr, nullptr) <= 0) {
+        return "";
+    }
+
+    return utf8_text;
+}
+
+std::string NormalizeWindowsOutput(const std::string& text) {
+    if (IsValidUtf8(text)) {
+        return text;
+    }
+
+    const std::string oem_utf8 = ConvertToUtf8(text, GetOEMCP());
+    if (!oem_utf8.empty() && IsValidUtf8(oem_utf8)) {
+        return oem_utf8;
+    }
+
+    const std::string ansi_utf8 = ConvertToUtf8(text, GetACP());
+    if (!ansi_utf8.empty() && IsValidUtf8(ansi_utf8)) {
+        return ansi_utf8;
+    }
+
+    return "[Shell output could not be decoded as UTF-8.]";
+}
+
 std::string ReadPipe(HANDLE pipe) {
     std::string output;
     std::array<char, 4096> buffer{};
@@ -107,7 +198,7 @@ std::string ReadPipe(HANDLE pipe) {
         output.append(buffer.data(), bytes_read);
     }
 
-    return output;
+    return NormalizeWindowsOutput(output);
 }
 
 #else

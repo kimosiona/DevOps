@@ -186,6 +186,16 @@ LlmResponse DeepSeekClient::Complete(const LlmRequest& request) const {
         "Content-Type: application/json",
         "Accept: application/json",
     };
+    std::string request_body;
+    try {
+        request_body = body.dump();
+    } catch (const nlohmann::json::exception& exception) {
+        response.error = std::string("DeepSeek request contains invalid UTF-8 text: ") +
+                         exception.what();
+        return response;
+    }
+    const tools::HttpResponse http_response =
+        http_client_->Post(config_.endpoint, headers, request_body);
     tools::HttpResponse http_response;
     for (long attempt = 0; attempt <= config_.retry_count; ++attempt) {
         http_response = http_client_->Post(config_.endpoint, headers, body.dump());
