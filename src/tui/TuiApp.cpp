@@ -25,6 +25,20 @@ bool IsApprovedAnswer(const std::string& answer) {
     return answer == "y" || answer == "Y" || answer == "yes" || answer == "Yes";
 }
 
+std::vector<std::string> LoadInputHistory() {
+    std::vector<std::string> input_history;
+    try {
+        devops::storage::Storage storage;
+        for (const auto& task : storage.LoadHistory()) {
+            if (!task.input.empty()) {
+                input_history.push_back(task.input);
+            }
+        }
+    } catch (...) {
+    }
+    return input_history;
+}
+
 devops::tui::ViewStatus ToViewStatus(devops::agent::TaskStatus status) {
     switch (status) {
         case devops::agent::TaskStatus::Running:
@@ -284,18 +298,21 @@ int TuiApp::Run() {
 
     LineEditor line_editor(
         [this](const std::string& prefix) { return GetCommandSuggestions(prefix); });
+    std::vector<std::string> input_history = LoadInputHistory();
 
     std::string input;
 
     while (1) {
         std::cout << '\n';
-        const auto line = line_editor.ReadLine(Color::BrightGreen + "agent> " + Color::Reset);
+        const auto line =
+            line_editor.ReadLine(Color::BrightGreen + "agent> " + Color::Reset, input_history);
         if (!line.has_value()) {
             break;
         }
         input = *line;
 
         if (input.empty()) continue;
+        input_history.push_back(input);
         if (input == "exit" || input == "quit") {
             std::cout << Color::BrightGreen << "Bye.\n" << Color::Reset;
             break;
@@ -361,7 +378,7 @@ void TuiApp::PrintWelcome() const {
            "help  exit\n"
         << Color::Reset;
     std::cout << Color::Gray
-              << "    Enter: submit  Ctrl+Enter/Ctrl+J: newline  Esc: cancel input\n"
+              << "    Enter: submit  Ctrl+Enter/Ctrl+J: newline  Up/Down: history  Esc: cancel input\n"
               << Color::Reset;
 
     try {
@@ -386,7 +403,7 @@ void TuiApp::PrintWelcome() const {
 void TuiApp::PrintHelp() const {
     std::cout << "\n" << Color::Bold << "Commands:" << Color::Reset << "\n";
     std::cout << Color::Gray
-              << "  Input: Enter submits; Ctrl+Enter or Ctrl+J inserts a newline; Esc cancels.\n"
+              << "  Input: Enter submits; Ctrl+Enter or Ctrl+J inserts a newline; Up/Down recalls history; Esc cancels.\n"
               << Color::Reset;
     std::cout << "  " << Color::Green << "help" << Color::Reset << "              Show this help\n";
     std::cout << "  " << Color::Green << "read <path>" << Color::Reset << "       Read a file\n";

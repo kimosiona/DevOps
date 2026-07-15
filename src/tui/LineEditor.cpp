@@ -16,7 +16,18 @@
 
 namespace {
 
-enum class InputKind { Text, Submit, Newline, Backspace, Tab, Cancel, EndOfInput, Ignore };
+enum class InputKind {
+    Text,
+    Submit,
+    Newline,
+    Backspace,
+    Tab,
+    HistoryPrevious,
+    HistoryNext,
+    Cancel,
+    EndOfInput,
+    Ignore
+};
 
 struct InputEvent {
     InputKind kind = InputKind::Ignore;
@@ -113,6 +124,12 @@ InputEvent ReadInputEvent() {
         if (key_event.wVirtualKeyCode == VK_TAB) {
             return {InputKind::Tab, {}};
         }
+        if (key_event.wVirtualKeyCode == VK_UP) {
+            return {InputKind::HistoryPrevious, {}};
+        }
+        if (key_event.wVirtualKeyCode == VK_DOWN) {
+            return {InputKind::HistoryNext, {}};
+        }
 
         if (character == 4 || character == 26) {
             return {InputKind::EndOfInput, {}};
@@ -175,21 +192,21 @@ class RawTerminalMode {
     bool active_ = false;
 };
 
-bool ConsumeEscapeSequence() {
+InputKind ConsumeEscapeSequence() {
     fd_set descriptors;
     FD_ZERO(&descriptors);
     FD_SET(STDIN_FILENO, &descriptors);
     timeval timeout{0, 10000};
     if (select(STDIN_FILENO + 1, &descriptors, nullptr, nullptr, &timeout) <= 0) {
-        return false;
+        return InputKind::Cancel;
     }
 
     unsigned char character = 0;
     if (read(STDIN_FILENO, &character, 1) != 1) {
-        return false;
+        return InputKind::Cancel;
     }
     if (character != '[' && character != 'O') {
-        return true;
+        return InputKind::Ignore;
     }
 
     for (int index = 0; index < 7; ++index) {
@@ -198,18 +215,24 @@ bool ConsumeEscapeSequence() {
         FD_SET(STDIN_FILENO, &descriptors);
         timeval timeout{0, 10000};
         if (select(STDIN_FILENO + 1, &descriptors, nullptr, nullptr, &timeout) <= 0) {
-            return true;
+            return InputKind::Ignore;
         }
 
         character = 0;
         if (read(STDIN_FILENO, &character, 1) != 1) {
-            return true;
+            return InputKind::Ignore;
+        }
+        if (character == 'A') {
+            return InputKind::HistoryPrevious;
+        }
+        if (character == 'B') {
+            return InputKind::HistoryNext;
         }
         if (character >= 0x40 && character <= 0x7E) {
-            return true;
+            return InputKind::Ignore;
         }
     }
-    return true;
+    return InputKind::Ignore;
 }
 
 InputEvent ReadInputEvent() {
@@ -237,7 +260,7 @@ InputEvent ReadInputEvent() {
         return {InputKind::EndOfInput, {}};
     }
     if (character == 0x1B) {
-        return {ConsumeEscapeSequence() ? InputKind::Ignore : InputKind::Cancel, {}};
+        return {ConsumeEscapeSequence(), {}};
     }
     if (character < 0x20) {
         return {InputKind::Ignore, {}};
@@ -289,7 +312,8 @@ CompletionResult LineEditor::CompleteCommand(const std::string& line,
     return result;
 }
 
-std::optional<std::string> LineEditor::ReadLine(const std::string& prompt) const {
+std::optional<std::string> LineEditor::ReadLine(
+    const std::string& prompt, const std::vector<std::string>& input_history) const {
     std::cout << prompt << std::flush;
     if (!IsInteractiveInput()) {
         std::string line;
@@ -319,16 +343,20 @@ std::optional<std::string> LineEditor::ReadLine(const std::string& prompt) const
 #endif
 
     std::string line;
+    std::string history_draft;
+    std::size_t history_index = input_history.size();
     while (true) {
         const InputEvent event = ReadInputEvent();
         switch (event.kind) {
             case InputKind::Text:
                 line += event.text;
+                history_index = input_history.size();
                 std::cout << event.text << std::flush;
                 break;
             case InputKind::Backspace: {
                 const bool removes_line_break = !line.empty() && line.back() == '\n';
                 if (EraseLastUtf8Character(line)) {
+                    history_index = input_history.size();
                     if (removes_line_break) {
                         std::cout << "\r\033[2K\033[1A";
                     }
@@ -343,6 +371,7 @@ std::optional<std::string> LineEditor::ReadLine(const std::string& prompt) const
                 CompletionResult completion = CompleteCommand(line, completion_callback_);
                 if (completion.changed) {
                     line = std::move(completion.line);
+                    history_index = input_history.size();
                     RedrawCurrentLine(prompt, line);
                 } else if (completion.matches.size() > 1) {
                     std::cout << '\n';
@@ -355,7 +384,27 @@ std::optional<std::string> LineEditor::ReadLine(const std::string& prompt) const
             }
             case InputKind::Newline:
                 InsertNewline(line);
+                history_index = input_history.size();
                 std::cout << '\n' << kContinuationPrompt << std::flush;
+                break;
+            case InputKind::HistoryPrevious:
+                if (input_history.empty() || history_index == 0) {
+                    break;
+                }
+                if (history_index == input_history.size()) {
+                    history_draft = line;
+                }
+                line = input_history[--history_index];
+                RedrawCurrentLine(prompt, line);
+                break;
+            case InputKind::HistoryNext:
+                if (history_index == input_history.size()) {
+                    break;
+                }
+                ++history_index;
+                line = history_index == input_history.size() ? history_draft
+                                                             : input_history[history_index];
+                RedrawCurrentLine(prompt, line);
                 break;
             case InputKind::Submit:
                 std::cout << '\n';

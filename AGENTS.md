@@ -45,7 +45,7 @@ and merge-request behavior on `main`.
   with Tab without requiring an external readline/replxx package. `Enter`
   submits the complete input buffer, `Ctrl+Enter` inserts a newline on Windows,
   and `Ctrl+J` is the portable Linux/terminal fallback. `Esc` cancels the
-  current buffer; `Ctrl+C` remains the normal terminal interrupt.
+  current buffer; `Up` and `Down` recall submitted inputs; `Ctrl+C` remains the normal terminal interrupt.
 - Direct `write` commands and AI `write_file` calls preserve embedded newlines.
   The complete multiline content reaches `FileWriteTool` instead of stopping
   after the first line.
