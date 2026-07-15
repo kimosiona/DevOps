@@ -26,6 +26,7 @@
 #include "tools/MockWebSearchProvider.h"
 #include "tools/ToolDispatcher.h"
 #include "tools/WebSearchTool.h"
+#include "tui/Colors.h"
 #include "tui/TuiDashboard.h"
 #include "tui/TerminalDashboard.h"
 
@@ -141,7 +142,7 @@ int main(int argc, char* argv[]) {
     fs::remove("logs/execution.log", error_code);
     fs::remove("flow.txt", error_code);
 
-    devops::tui::TerminalDashboard dashboard;
+    devops::tui::TerminalDashboard dashboard(false);
     devops::tui::TuiDashboardViewModel dashboard_model;
     dashboard_model.task.project.name = "AI Coding Agent";
     dashboard_model.task.project.path = "/workspace";
@@ -173,6 +174,13 @@ int main(int argc, char* argv[]) {
           }),
           "wide terminals should render plan and tool timeline side by side");
 
+    devops::tui::TerminalDashboard colored_dashboard(true);
+    const std::string colored_dashboard_text =
+        JoinLines(colored_dashboard.Render(dashboard_model, {120, 40}));
+    Check(colored_dashboard_text.find(devops::tui::Color::BrightBlue) != std::string::npos &&
+              colored_dashboard_text.find(devops::tui::Color::Green) != std::string::npos,
+          "TUI dashboard should color important headers and successful status markers");
+
     dashboard_model.permission.visible = true;
     dashboard_model.permission.request.action = "shell_exec";
     dashboard_model.permission.request.target = "rm -rf demo";
@@ -194,11 +202,23 @@ int main(int argc, char* argv[]) {
               compact_permission_dashboard.find("provider=deepseek") != std::string::npos,
           "compact dashboards should preserve the complete permission and runtime panels");
 
-    const auto clipped_dashboard = dashboard.Render(dashboard_model, {80, 8});
-    Check(clipped_dashboard.size() == 8,
-          "TUI dashboard should respect the detected terminal height");
-    Check(JoinLines(clipped_dashboard).find("provider=deepseek") != std::string::npos,
-          "clipped dashboards should retain the runtime status bar");
+    devops::tui::TuiDashboardViewModel full_output_model = dashboard_model;
+    full_output_model.permission.visible = false;
+    full_output_model.task.diff.clear();
+    std::ostringstream long_output;
+    for (int line = 1; line <= 30; ++line) {
+        long_output << "完整输出第 " << line << " 行\n";
+    }
+    long_output << "这是一条需要自动换行但不应该被省略的很长内容，末尾标记为 COMPLETE";
+    full_output_model.task.output = long_output.str();
+    const std::string full_output_dashboard =
+        JoinLines(dashboard.Render(full_output_model, {40, 8}));
+    Check(full_output_dashboard.find("完整输出第 30 行") != std::string::npos &&
+              full_output_dashboard.find("COMPLETE") != std::string::npos,
+          "TUI dashboard should keep the complete output in terminal scrollback");
+    Check(full_output_dashboard.find("[more]") == std::string::npos &&
+              full_output_dashboard.find("dashboard clipped") == std::string::npos,
+          "TUI dashboard should not hide output behind clipping placeholders");
 
     Check(dashboard.MapInput(":tab").kind == devops::tui::DashboardActionKind::FocusNext,
           "TUI input mapper should expose focus navigation");

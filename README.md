@@ -37,8 +37,9 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 - 计划步骤、对话结果和工具调用时间线；
 - Diff、权限确认和 CI 诊断摘要；
 - 模型 Provider、轮次、上下文大小、耗时和网络状态。
-- 宽终端双栏、窄终端堆叠以及高度裁剪；
+- 宽终端双栏、窄终端堆叠以及终端滚动区完整输出；
 - UTF-8/CJK 终端列宽处理，中文内容不会破坏面板边框。
+- 标题、任务状态、错误、权限风险、Diff 和网络状态使用分层颜色。
 
 统一接口：[include/tui/TuiDashboard.h](include/tui/TuiDashboard.h)。实现者只消费
 `TuiDashboardViewModel` 并渲染终端行，不得直接调用 Agent、工具、文件或网络。

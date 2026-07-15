@@ -181,7 +181,7 @@ devops::tui::TuiDashboardViewModel BuildDashboardViewModel(
 }
 
 void PrintDashboard(const devops::tui::TuiDashboardViewModel& model) {
-    devops::tui::TerminalDashboard dashboard;
+    devops::tui::TerminalDashboard dashboard(true);
     const auto lines =
         dashboard.Render(model, devops::tui::TerminalDashboard::DetectTerminalSize());
     std::cout << "\033[2J\033[H";

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "permission/RiskLevel.h"
+#include "tui/Colors.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -21,7 +22,6 @@ namespace {
 
 constexpr std::size_t kMinimumWidth = 40;
 constexpr std::size_t kWideLayoutWidth = 100;
-constexpr std::size_t kPanelRows = 6;
 
 std::string Trim(const std::string& text) {
     const auto start = text.find_first_not_of(" \t\n\r");
@@ -180,6 +180,42 @@ std::string Pad(const std::string& text, std::size_t width) {
     return value + std::string(width - TextWidth(value), ' ');
 }
 
+std::vector<std::string> WrapLine(const std::string& text, std::size_t width) {
+    const std::string clean = StripTerminalControls(text);
+    if (clean.empty() || width == 0) {
+        return {clean};
+    }
+
+    std::vector<std::string> wrapped;
+    std::size_t offset = 0;
+    while (offset < clean.size()) {
+        const std::string remaining = clean.substr(offset);
+        std::string part = PrefixForWidth(remaining, width);
+        if (part.empty()) {
+            break;
+        }
+
+        std::size_t consumed = part.size();
+        if (consumed < remaining.size()) {
+            const std::size_t word_break = part.find_last_of(' ');
+            if (word_break != std::string::npos && word_break > 0 &&
+                TextWidth(part.substr(0, word_break)) >= width / 2) {
+                part = part.substr(0, word_break);
+                consumed = word_break + 1;
+                while (consumed < remaining.size() && remaining[consumed] == ' ') {
+                    ++consumed;
+                }
+            }
+        }
+        wrapped.push_back(part);
+        offset += consumed;
+    }
+    if (wrapped.empty()) {
+        wrapped.push_back("");
+    }
+    return wrapped;
+}
+
 std::vector<std::string> SplitLines(const std::string& text) {
     std::vector<std::string> lines;
     std::istringstream stream(text);
@@ -191,19 +227,15 @@ std::vector<std::string> SplitLines(const std::string& text) {
 }
 
 std::vector<std::string> WindowLines(const std::vector<std::string>& lines,
-                                     std::size_t offset, std::size_t maximum) {
+                                     std::size_t offset) {
     std::vector<std::string> visible;
-    if (lines.empty() || maximum == 0) {
+    if (lines.empty()) {
         return visible;
     }
 
     const std::size_t start = std::min(offset, lines.size() - 1);
-    const std::size_t end = std::min(lines.size(), start + maximum);
     visible.insert(visible.end(), lines.begin() + static_cast<std::ptrdiff_t>(start),
-                   lines.begin() + static_cast<std::ptrdiff_t>(end));
-    if (end < lines.size() && !visible.empty()) {
-        visible.back() += "  [more]";
-    }
+                   lines.end());
     return visible;
 }
 
@@ -221,18 +253,19 @@ std::string PanelTitle(const std::string& title, std::size_t width) {
 
 std::vector<std::string> MakePanel(const std::string& title,
                                    const std::vector<std::string>& content,
-                                   std::size_t width, std::size_t maximum_rows,
-                                   std::size_t offset = 0) {
+                                   std::size_t width, std::size_t offset = 0) {
     width = std::max<std::size_t>(width, 4);
     std::vector<std::string> panel;
     panel.push_back(PanelTitle(title, width));
 
-    auto rows = WindowLines(content, offset, maximum_rows);
+    auto rows = WindowLines(content, offset);
     if (rows.empty()) {
         rows.push_back("(empty)");
     }
     for (const auto& row : rows) {
-        panel.push_back("|" + Pad(row, width - 2) + "|");
+        for (const auto& wrapped : WrapLine(row, width - 2)) {
+            panel.push_back("|" + Pad(wrapped, width - 2) + "|");
+        }
     }
     panel.push_back("+" + std::string(width - 2, '-') + "+");
     return panel;
@@ -358,57 +391,194 @@ bool IsPanelBottom(const std::string& line) {
            });
 }
 
-devops::tui::DashboardFrame FitHeight(devops::tui::DashboardFrame frame,
-                                      std::size_t width, std::size_t height) {
-    if (height == 0 || frame.size() <= height) {
+enum class ThemeSection {
+    None,
+    Project,
+    PlanAndTools,
+    Output,
+    Diff,
+    Diagnostics,
+    Permission,
+    Runtime,
+};
+
+void ReplaceAll(std::string& text, const std::string& target,
+                const std::string& replacement) {
+    std::size_t position = 0;
+    while ((position = text.find(target, position)) != std::string::npos) {
+        text.replace(position, target.size(), replacement);
+        position += replacement.size();
+    }
+}
+
+ThemeSection DetectHeader(const std::string& line) {
+    if (line.find("+ PROJECT ") == 0) {
+        return ThemeSection::Project;
+    }
+    if (line.find("+ PLAN ") == 0 || line.find("+ TOOL TIMELINE ") == 0) {
+        return ThemeSection::PlanAndTools;
+    }
+    if (line.find("+ OUTPUT ") == 0) {
+        return ThemeSection::Output;
+    }
+    if (line.find("+ DIFF ") == 0) {
+        return ThemeSection::Diff;
+    }
+    if (line.find("+ CI DIAGNOSIS ") == 0) {
+        return ThemeSection::Diagnostics;
+    }
+    if (line.find("+ PERMISSION REQUIRED ") == 0) {
+        return ThemeSection::Permission;
+    }
+    if (line.find("+ RUNTIME ") == 0) {
+        return ThemeSection::Runtime;
+    }
+    return ThemeSection::None;
+}
+
+std::string ColorizeHeader(const std::string& line, ThemeSection section) {
+    using devops::tui::Color::Blue;
+    using devops::tui::Color::Bold;
+    using devops::tui::Color::BrightBlue;
+    using devops::tui::Color::BrightGreen;
+    using devops::tui::Color::BrightRed;
+    using devops::tui::Color::BrightYellow;
+    using devops::tui::Color::Cyan;
+    using devops::tui::Color::Magenta;
+    using devops::tui::Color::Reset;
+    using devops::tui::Color::Yellow;
+
+    if (section == ThemeSection::PlanAndTools) {
+        const std::size_t tool_title = line.find("+ TOOL TIMELINE ");
+        if (tool_title != std::string::npos) {
+            if (tool_title == 0) {
+                return Bold + Magenta + line + Reset;
+            }
+            return Bold + Cyan + line.substr(0, tool_title) + Reset + Bold + Magenta +
+                   line.substr(tool_title) + Reset;
+        }
+    }
+
+    std::string color = Cyan;
+    switch (section) {
+        case ThemeSection::Project:
+            color = BrightBlue;
+            break;
+        case ThemeSection::PlanAndTools:
+            color = Cyan;
+            break;
+        case ThemeSection::Output:
+            color = BrightGreen;
+            break;
+        case ThemeSection::Diff:
+            color = Yellow;
+            break;
+        case ThemeSection::Diagnostics:
+            color = BrightYellow;
+            break;
+        case ThemeSection::Permission:
+            color = BrightRed;
+            break;
+        case ThemeSection::Runtime:
+            color = Blue;
+            break;
+        case ThemeSection::None:
+            break;
+    }
+    return Bold + color + line + Reset;
+}
+
+std::string ColorizeContent(const std::string& line, ThemeSection section) {
+    using namespace devops::tui;
+    if (line.size() < 2 || line.front() != '|' || line.back() != '|') {
+        return line;
+    }
+
+    const std::string inner = line.substr(1, line.size() - 2);
+    const std::string trimmed = Trim(inner);
+    std::string color;
+    bool bold = false;
+
+    if (section == ThemeSection::Project) {
+        color = (!trimmed.empty() && (trimmed.front() == '/' || trimmed.front() == '~'))
+                    ? Color::Gray
+                    : Color::BrightBlue;
+    } else if (section == ThemeSection::Output) {
+        if (trimmed.rfind("ERROR:", 0) == 0) {
+            color = Color::BrightRed;
+            bold = true;
+        } else if (trimmed.rfind("#", 0) == 0) {
+            color = Color::Cyan;
+            bold = true;
+        } else if (!trimmed.empty() && trimmed.find_first_not_of('-') == std::string::npos) {
+            color = Color::Gray;
+        }
+    } else if (section == ThemeSection::Diff) {
+        if (trimmed.rfind("+", 0) == 0) {
+            color = Color::BrightGreen;
+        } else if (trimmed.rfind("-", 0) == 0) {
+            color = Color::BrightRed;
+        } else if (trimmed.rfind("@@", 0) == 0) {
+            color = Color::Cyan;
+        }
+    } else if (section == ThemeSection::Permission) {
+        color = trimmed.rfind("risk: high", 0) == 0 ? Color::BrightRed
+                                                     : Color::Yellow;
+        bold = trimmed.rfind("risk:", 0) == 0;
+    } else if (section == ThemeSection::Runtime) {
+        color = Color::Cyan;
+    }
+
+    std::string themed = Color::Gray + "|" + Color::Reset;
+    if (!color.empty()) {
+        themed += (bold ? Color::Bold : "") + color;
+    }
+    themed += inner;
+    if (!color.empty()) {
+        themed += Color::Reset;
+    }
+    themed += Color::Gray + "|" + Color::Reset;
+
+    ReplaceAll(themed, "[x]", Color::Bold + Color::Green + "[x]" + Color::Reset);
+    ReplaceAll(themed, "[>]", Color::Bold + Color::BrightYellow + "[>]" + Color::Reset);
+    ReplaceAll(themed, "[!]", Color::Bold + Color::BrightRed + "[!]" + Color::Reset);
+    ReplaceAll(themed, "[ ]", Color::Gray + "[ ]" + Color::Reset);
+    ReplaceAll(themed, "(empty)", Color::Gray + "(empty)" + Color::Reset);
+
+    if (section == ThemeSection::Runtime) {
+        ReplaceAll(themed, "network=ready",
+                   Color::Bold + Color::Green + "network=ready" + Color::Reset + Color::Cyan);
+        ReplaceAll(themed, "network=waiting-permission",
+                   Color::Bold + Color::Yellow + "network=waiting-permission" + Color::Reset +
+                       Color::Cyan);
+        ReplaceAll(themed, "network=degraded",
+                   Color::Bold + Color::Yellow + "network=degraded" + Color::Reset +
+                       Color::Cyan);
+        ReplaceAll(themed, "network=error",
+                   Color::Bold + Color::BrightRed + "network=error" + Color::Reset +
+                       Color::Cyan);
+    }
+    return themed;
+}
+
+devops::tui::DashboardFrame ApplyColorTheme(devops::tui::DashboardFrame frame,
+                                             bool colors_enabled) {
+    if (!colors_enabled) {
         return frame;
     }
-    if (height == 1) {
-        return {Truncate("[dashboard clipped]", width)};
-    }
 
-    // Permission and runtime are the critical tail. Preserve their complete
-    // panels and clip only at an earlier panel boundary when the terminal is
-    // tall enough. This avoids leaving an open border around the prompt.
-    std::size_t tail_start = frame.size() - std::min<std::size_t>(4, frame.size());
-    for (std::size_t row = 0; row < frame.size(); ++row) {
-        if (frame[row].find("+ RUNTIME ") == 0) {
-            tail_start = row;
-            break;
+    ThemeSection section = ThemeSection::None;
+    for (auto& line : frame) {
+        const ThemeSection header = DetectHeader(line);
+        if (header != ThemeSection::None) {
+            section = header;
+            line = ColorizeHeader(line, section);
+        } else if (IsPanelBottom(line)) {
+            line = devops::tui::Color::Gray + line + devops::tui::Color::Reset;
+        } else {
+            line = ColorizeContent(line, section);
         }
     }
-    for (std::size_t row = 0; row < tail_start; ++row) {
-        if (frame[row].find("+ PERMISSION REQUIRED ") == 0) {
-            tail_start = row;
-            break;
-        }
-    }
-
-    const std::size_t tail_rows = frame.size() - tail_start;
-    if (tail_rows + 1 < height) {
-        const std::size_t prefix_budget = height - tail_rows - 1;
-        std::size_t prefix_rows = 0;
-        for (std::size_t row = 0; row < tail_start && row < prefix_budget; ++row) {
-            if (IsPanelBottom(frame[row])) {
-                prefix_rows = row + 1;
-            }
-        }
-
-        devops::tui::DashboardFrame clipped(frame.begin(),
-                                             frame.begin() + prefix_rows);
-        clipped.push_back(Truncate("[dashboard clipped; use :up/:down to scroll]", width));
-        clipped.insert(clipped.end(), frame.begin() + tail_start, frame.end());
-        return clipped;
-    }
-
-    // Very small terminals may not fit the complete permission panel. Retain
-    // the runtime status bar and a clipping hint as a final fallback.
-    const std::size_t footer_rows = std::min<std::size_t>(4, height - 1);
-    devops::tui::DashboardFrame footer(
-        frame.end() - static_cast<std::ptrdiff_t>(footer_rows), frame.end());
-    frame.resize(height - footer_rows);
-    frame.back() = Truncate("[dashboard clipped; use :up/:down to scroll]", width);
-    frame.insert(frame.end(), footer.begin(), footer.end());
     return frame;
 }
 
@@ -434,7 +604,7 @@ DashboardFrame TerminalDashboard::Render(const TuiDashboardViewModel& view_model
     if (!view_model.task.project.path.empty()) {
         project_lines.push_back(view_model.task.project.path);
     }
-    AppendPanel(frame, MakePanel("PROJECT", project_lines, width, 2));
+    AppendPanel(frame, MakePanel("PROJECT", project_lines, width));
 
     const auto plan_lines = BuildPlanLines(view_model);
     const auto tool_lines = BuildToolLines(view_model);
@@ -442,23 +612,22 @@ DashboardFrame TerminalDashboard::Render(const TuiDashboardViewModel& view_model
         const std::size_t left_width = (width - 1) / 2;
         const std::size_t right_width = width - left_width - 1;
         AppendSideBySide(frame,
-                         MakePanel("PLAN", plan_lines, left_width, kPanelRows,
+                         MakePanel("PLAN", plan_lines, left_width,
                                    view_model.scroll_offset),
-                         MakePanel("TOOL TIMELINE", tool_lines, right_width, kPanelRows,
+                         MakePanel("TOOL TIMELINE", tool_lines, right_width,
                                    view_model.scroll_offset),
                          left_width, right_width);
     } else {
+        AppendPanel(frame, MakePanel("PLAN", plan_lines, width, view_model.scroll_offset));
         AppendPanel(frame,
-                    MakePanel("PLAN", plan_lines, width, kPanelRows, view_model.scroll_offset));
-        AppendPanel(frame, MakePanel("TOOL TIMELINE", tool_lines, width, kPanelRows,
-                                     view_model.scroll_offset));
+                    MakePanel("TOOL TIMELINE", tool_lines, width, view_model.scroll_offset));
     }
 
-    AppendPanel(frame, MakePanel("OUTPUT", BuildOutputLines(view_model), width, kPanelRows,
+    AppendPanel(frame, MakePanel("OUTPUT", BuildOutputLines(view_model), width,
                                  view_model.scroll_offset));
 
     if (!view_model.task.diff.empty()) {
-        AppendPanel(frame, MakePanel("DIFF", SplitLines(view_model.task.diff), width, kPanelRows,
+        AppendPanel(frame, MakePanel("DIFF", SplitLines(view_model.task.diff), width,
                                      view_model.scroll_offset));
     }
 
@@ -468,18 +637,17 @@ DashboardFrame TerminalDashboard::Render(const TuiDashboardViewModel& view_model
                                    view_model.diagnostics.title);
         diagnostic_lines.insert(diagnostic_lines.end(), view_model.diagnostics.findings.begin(),
                                 view_model.diagnostics.findings.end());
-        AppendPanel(frame, MakePanel("CI DIAGNOSIS", diagnostic_lines, width, kPanelRows,
+        AppendPanel(frame, MakePanel("CI DIAGNOSIS", diagnostic_lines, width,
                                      view_model.scroll_offset));
     }
 
     if (view_model.permission.visible) {
         AppendPanel(frame, MakePanel("PERMISSION REQUIRED",
-                                     BuildPermissionLines(view_model.permission), width,
-                                     kPanelRows));
+                                     BuildPermissionLines(view_model.permission), width));
     }
 
-    AppendPanel(frame, MakePanel("RUNTIME", BuildRuntimeLines(view_model), width, 2));
-    return FitHeight(std::move(frame), width, terminal_size.height);
+    AppendPanel(frame, MakePanel("RUNTIME", BuildRuntimeLines(view_model), width));
+    return ApplyColorTheme(std::move(frame), colors_enabled_);
 }
 
 DashboardAction TerminalDashboard::MapInput(const std::string& input) const {
