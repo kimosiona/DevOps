@@ -89,3 +89,5 @@ AI 编程智能体。
 - 项目目录结构能支撑 TUI、Agent、工具、Skill、存储和权限模块。
 - 本地构建脚本能调用 CMake。
 - Jenkinsfile 和 Ansible 目录存在。
+- GitLab Pipeline 分离 Build、Test 和 Deploy；测试必须阻止失败产物继续部署，部署必须
+  使用通过测试的 Build artifact，并验证最终二进制可执行。
