@@ -1,8 +1,11 @@
 #include "llm/DeepSeekClient.h"
 
+#include <chrono>
+#include <cerrno>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <thread>
 #include <utility>
 
 namespace devops::llm {
@@ -11,6 +14,27 @@ namespace {
 std::string ReadEnvironment(const char* name) {
     const char* value = std::getenv(name);
     return value == nullptr ? "" : value;
+}
+
+long ReadBoundedLong(const char* name, long fallback, long minimum, long maximum) {
+    const std::string configured = ReadEnvironment(name);
+    if (configured.empty()) {
+        return fallback;
+    }
+
+    char* end = nullptr;
+    errno = 0;
+    const long parsed = std::strtol(configured.c_str(), &end, 10);
+    if (errno != 0 || end == configured.c_str() || *end != '\0' || parsed < minimum ||
+        parsed > maximum) {
+        return fallback;
+    }
+    return parsed;
+}
+
+bool IsRetryableResponse(const tools::HttpResponse& response) {
+    return response.retryable || response.status_code == 429 ||
+           (response.status_code >= 500 && response.status_code < 600);
 }
 
 std::string BuildHttpError(const tools::HttpResponse& response) {
@@ -73,6 +97,10 @@ DeepSeekConfig ReadDeepSeekConfigFromEnvironment() {
     if (!model.empty()) {
         config.model = model;
     }
+
+    config.timeout_seconds =
+        ReadBoundedLong("DEEPSEEK_TIMEOUT_SECONDS", config.timeout_seconds, 5, 120);
+    config.retry_count = ReadBoundedLong("DEEPSEEK_RETRIES", config.retry_count, 0, 3);
 
     return config;
 }
@@ -168,6 +196,18 @@ LlmResponse DeepSeekClient::Complete(const LlmRequest& request) const {
     }
     const tools::HttpResponse http_response =
         http_client_->Post(config_.endpoint, headers, request_body);
+    tools::HttpResponse http_response;
+    for (long attempt = 0; attempt <= config_.retry_count; ++attempt) {
+        http_response = http_client_->Post(config_.endpoint, headers, body.dump());
+        if ((http_response.transport_success && http_response.status_code >= 200 &&
+             http_response.status_code < 300) ||
+            !IsRetryableResponse(http_response) || attempt == config_.retry_count) {
+            break;
+        }
+
+        const auto backoff = std::chrono::milliseconds(250 * (1L << attempt));
+        std::this_thread::sleep_for(backoff);
+    }
 
     if (!http_response.transport_success) {
         response.error =

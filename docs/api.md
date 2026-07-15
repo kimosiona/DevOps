@@ -205,7 +205,10 @@ LlmRequest(messages, tools)
 参数，再回到 `ToolDispatcher -> PermissionManager`，不能直接执行。
 
 配置仅从进程环境读取：`DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`、
-`DEEPSEEK_API_ENDPOINT`。不得把 API Key 写入配置文件、任务历史或日志。
+`DEEPSEEK_API_ENDPOINT`、`DEEPSEEK_TIMEOUT_SECONDS`（默认 45 秒，范围 5～120）和
+`DEEPSEEK_RETRIES`（默认额外重试 1 次，范围 0～3）。超时、连接失败、HTTP 429 与
+5xx 会重试；单条工具结果回传模型前最多保留 8000 个字符。不得把 API Key 写入配置文件、
+任务历史或日志。
 
 ## Context
 

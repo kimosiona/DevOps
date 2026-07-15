@@ -17,6 +17,7 @@
 namespace {
 
 constexpr int kMaxLlmRounds = 8;
+constexpr std::size_t kMaxLlmToolResultChars = 8000;
 
 const char kCodingAgentSystemPrompt[] =
     "You are a terminal coding agent. Analyze the user's task and use the provided tools when "
@@ -181,6 +182,15 @@ bool IsRelevantLocalMutationTool(const devops::llm::LlmToolCall& call) {
 
 bool IsFileContentMutationTool(const devops::llm::LlmToolCall& call) {
     return call.name == "write_file" || call.name == "edit_file";
+}
+
+bool IndicatesNoFileContentChange(const std::string& response) {
+    const std::string normalized = ToLowerAscii(response);
+    static const std::vector<std::string> no_change_phrases = {
+        "no change", "no changes", "no update", "already has", "already contains",
+        "无需修改", "不用修改", "无需更改", "没有改动", "已经是",
+    };
+    return ContainsAny(normalized, no_change_phrases);
 }
 
 bool IsDirectCommand(const std::string& input) {
@@ -352,8 +362,7 @@ LlmToolCommand BuildLlmToolCommand(const devops::llm::LlmToolCall& call) {
 }
 
 bool RequiresExplicitAiApproval(const std::string& tool_name) {
-    return tool_name == "write_file" || tool_name == "edit_file" ||
-           tool_name == "shell_command";
+    return tool_name == "write_file" || tool_name == "edit_file";
 }
 
 devops::tools::ToolResult BuildAiPermissionResult(
@@ -371,7 +380,17 @@ devops::tools::ToolResult BuildAiPermissionResult(
 
 std::string FormatToolResult(const devops::tools::ToolResult& result) {
     if (result.success) {
-        return result.output.empty() ? "Tool completed with no output." : result.output;
+        if (result.output.empty()) {
+            return "Tool completed with no output.";
+        }
+
+        if (result.output.size() <= kMaxLlmToolResultChars) {
+            return result.output;
+        }
+
+        const std::string marker =
+            "\n\n[Tool output truncated before sending it to the AI model.]";
+        return result.output.substr(0, kMaxLlmToolResultChars - marker.size()) + marker;
     }
     return "Tool failed: " + result.error;
 }
@@ -385,9 +404,9 @@ Agent::Agent() : Agent(nullptr) {}
 Agent::Agent(std::shared_ptr<const llm::LlmClient> llm_client)
     : llm_client_(std::move(llm_client)) {
     if (llm_client_ == nullptr) {
+        const auto config = llm::ReadDeepSeekConfigFromEnvironment();
         llm_client_ = std::make_shared<llm::DeepSeekClient>(
-            llm::ReadDeepSeekConfigFromEnvironment(),
-            std::make_shared<tools::CurlHttpClient>());
+            config, std::make_shared<tools::CurlHttpClient>(config.timeout_seconds));
     }
 
     const auto tasks = storage_.LoadHistory();
@@ -458,6 +477,7 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
     bool approve_pending_tool = false;
     bool has_successful_mutation_tool_execution = false;
     bool has_successful_file_content_mutation = false;
+    bool has_successful_file_read = false;
     const bool requires_mutation_tool = HasMutationIntent(task.input);
     const bool requires_file_content_mutation = HasFileContentMutationIntent(task.input);
 
@@ -523,6 +543,9 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
                 tool_result.has_tool_execution) {
                 has_successful_file_content_mutation = true;
             }
+            if (call.name == "read_file" && tool_result.success && tool_result.has_tool_execution) {
+                has_successful_file_read = true;
+            }
             ++next_tool_call_index;
         }
 
@@ -539,8 +562,12 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
         }
 
         if (llm_response.tool_calls.empty()) {
+            const bool verified_no_file_content_change =
+                requires_file_content_mutation && has_successful_file_read &&
+                IndicatesNoFileContentChange(llm_response.content);
             const bool missing_required_mutation_execution =
-                requires_file_content_mutation ? !has_successful_file_content_mutation
+                requires_file_content_mutation ? !has_successful_file_content_mutation &&
+                                                     !verified_no_file_content_change
                                                : !has_successful_mutation_tool_execution;
             if (requires_mutation_tool && missing_required_mutation_execution &&
                 mutation_tool_retries == 0) {
