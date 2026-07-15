@@ -821,6 +821,15 @@ int main(int argc, char* argv[]) {
               std::string::npos,
           "DeepSeek requests should include the matching tool call id");
 
+    devops::llm::LlmRequest invalid_utf8_request = llm_request;
+    invalid_utf8_request.messages.push_back(
+        {devops::llm::LlmRole::Tool, std::string("shell output: \xFD"), "shell_command", "call-bad-utf8"});
+    const auto invalid_utf8_response = deepseek_client.Complete(invalid_utf8_request);
+    Check(!invalid_utf8_response.success,
+          "DeepSeek client should reject invalid UTF-8 instead of throwing");
+    Check(invalid_utf8_response.error.find("invalid UTF-8") != std::string::npos,
+          "DeepSeek client should explain invalid request text");
+
     auto fake_agent_llm = std::make_shared<FakeLlmClient>();
     devops::llm::LlmResponse read_request_response;
     read_request_response.success = true;
