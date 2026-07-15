@@ -57,6 +57,10 @@ target_link_libraries(devops_core
         nlohmann_json::nlohmann_json
 )
 
+if(WIN32)
+    target_link_libraries(devops_core PRIVATE user32)
+endif()
+
 add_executable(devops_app
     src/main.cpp
     src/tui/TuiApp.cpp

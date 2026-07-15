@@ -8,6 +8,22 @@
 
 namespace devops::tools {
 
+namespace {
+
+std::string ToCrLf(const std::string& text) {
+    std::string converted;
+    converted.reserve(text.size());
+    for (std::size_t index = 0; index < text.size(); ++index) {
+        if (text[index] == '\n' && (index == 0 || text[index - 1] != '\r')) {
+            converted += '\r';
+        }
+        converted += text[index];
+    }
+    return converted;
+}
+
+}  // namespace
+
 FileEditResult FileEditTool::Replace(const std::string& path, const std::string& old_text,
                                      const std::string& new_text) const {
     FileEditResult result;
@@ -35,13 +51,20 @@ FileEditResult FileEditTool::Replace(const std::string& path, const std::string&
     std::string content((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
     input.close();
 
-    const std::size_t position = content.find(old_text);
+    std::string text_to_replace = old_text;
+    std::string replacement_text = new_text;
+    std::size_t position = content.find(text_to_replace);
+    if (position == std::string::npos && content.find("\r\n") != std::string::npos) {
+        text_to_replace = ToCrLf(old_text);
+        position = content.find(text_to_replace);
+        replacement_text = ToCrLf(new_text);
+    }
     if (position == std::string::npos) {
         result.error = "Text to replace was not found in: " + path;
         return result;
     }
 
-    content.replace(position, old_text.size(), new_text);
+    content.replace(position, text_to_replace.size(), replacement_text);
 
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (!output) {

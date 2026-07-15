@@ -48,22 +48,22 @@ bool TryParseReadCommand(const std::string& input, std::string& path) {
 }
 
 bool TryParseWriteCommand(const std::string& input, std::string& path, std::string& content) {
-    const std::string trimmed = Trim(input);
     const std::string prefix = "write ";
+    const std::size_t command_start = input.find_first_not_of(" \t\n\r");
 
-    if (trimmed.rfind(prefix, 0) != 0) {
+    if (command_start == std::string::npos ||
+        input.compare(command_start, prefix.size(), prefix) != 0) {
         return false;
     }
 
-    std::istringstream stream(trimmed.substr(prefix.size()));
-    stream >> path;
-    if (path.empty()) {
+    const std::size_t path_start = command_start + prefix.size();
+    const std::size_t path_end = input.find_first_of(" \t\n\r", path_start);
+    if (path_end == std::string::npos || path_end == path_start) {
         return false;
     }
 
-    std::string remaining;
-    std::getline(stream, remaining);
-    content = Trim(remaining);
+    path = input.substr(path_start, path_end - path_start);
+    content = input.substr(path_end + 1);
     return !content.empty();
 }
 

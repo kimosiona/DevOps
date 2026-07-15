@@ -51,6 +51,13 @@ std::string ReadTextFile(const std::string& path) {
     return content.str();
 }
 
+std::string ReadBinaryFile(const std::string& path) {
+    std::ifstream file(path, std::ios::binary);
+    std::ostringstream content;
+    content << file.rdbuf();
+    return content.str();
+}
+
 std::string JoinLines(const std::vector<std::string>& lines) {
     std::ostringstream content;
     for (const auto& line : lines) {
@@ -162,6 +169,17 @@ int main(int argc, char* argv[]) {
     Check(devops::tui::LineEditor::EraseLastUtf8Character(utf8_input),
           "line editor should erase consecutive UTF-8 characters");
     Check(utf8_input == "中文", "UTF-8 erasing should preserve earlier characters");
+
+    std::string multiline_input = "first line";
+    devops::tui::LineEditor::InsertNewline(multiline_input);
+    multiline_input += "second line";
+    Check(multiline_input == "first line\nsecond line",
+          "line editor should preserve multiline input");
+
+    std::string line_break_input = "first line\n";
+    Check(devops::tui::LineEditor::EraseLastUtf8Character(line_break_input) &&
+              line_break_input == "first line",
+          "line editor backspace should remove a line break");
 
     const auto completion_callback = [](const std::string& prefix) {
         const std::vector<std::string> commands = {"help", "history", "shell"};
@@ -885,6 +903,13 @@ int main(int argc, char* argv[]) {
 
     const auto write = dispatcher.Execute("write flow.txt hello world");
     Check(write.success, "write should create a new file");
+
+    const auto multiline_write =
+        dispatcher.Execute("write multiline-flow.txt first line\nsecond line");
+    Check(multiline_write.success &&
+              ReadTextFile("multiline-flow.txt") == "first line\nsecond line",
+          "write should preserve multiline content");
+    fs::remove("multiline-flow.txt", error_code);
 
     const auto read_before = dispatcher.Execute("read flow.txt");
     Check(read_before.success, "read should open the created file");
@@ -1615,7 +1640,8 @@ int main(int argc, char* argv[]) {
     devops::llm::LlmResponse write_request_response;
     write_request_response.success = true;
     write_request_response.tool_calls.push_back(
-        {"call-agent-write", "write_file", R"json({"path":"ai-agent-test.txt","content":"created by AI"})json"});
+        {"call-agent-write", "write_file",
+         R"json({"path":"ai-agent-test.txt","content":"created\nby AI"})json"});
     devops::llm::LlmResponse final_write_response;
     final_write_response.success = true;
     final_write_response.content = "The file was created.";
@@ -1642,9 +1668,79 @@ int main(int argc, char* argv[]) {
           "AI task should resume after the user approves its tool call");
     Check(permission_task.error.empty(),
           "successful permission resume should clear the previous permission error");
-    Check(ReadTextFile("ai-agent-test.txt") == "created by AI",
-          "approved AI file writes should use the existing ToolDispatcher");
+    Check(ReadTextFile("ai-agent-test.txt") == "created\nby AI",
+          "approved AI file writes should preserve multiline tool content");
     fs::remove("ai-agent-test.txt", error_code);
+
+    auto chinese_change_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse chinese_change_claim;
+    chinese_change_claim.success = true;
+    chinese_change_claim.content = "The traversal was changed.";
+    chinese_change_llm->responses = {chinese_change_claim, chinese_change_claim};
+
+    devops::agent::Agent chinese_change_agent(chinese_change_llm);
+    auto chinese_change_task =
+        chinese_change_agent.CreateTask("把后序遍历改成中序遍历呢");
+    chinese_change_task = chinese_change_agent.RunTask(chinese_change_task);
+    Check(chinese_change_task.status == TaskStatus::Failed,
+          "Chinese change requests should require a successful mutation tool call");
+    Check(chinese_change_llm->requests.size() == 2,
+          "Chinese change requests should retry a tool-free success claim once");
+
+    {
+        std::ofstream file("ai-edit-multiline.txt");
+        file << "first => value\nsecond line";
+    }
+    auto multiline_edit_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse multiline_edit_response;
+    multiline_edit_response.success = true;
+    multiline_edit_response.tool_calls.push_back(
+        {"call-agent-edit-multiline", "edit_file",
+         R"json({"path":"ai-edit-multiline.txt","old_text":"first => value\nsecond line","new_text":"updated => value\nnext line"})json"});
+    devops::llm::LlmResponse multiline_edit_final_response;
+    multiline_edit_final_response.success = true;
+    multiline_edit_final_response.content = "The multiline content was updated.";
+    multiline_edit_llm->responses = {multiline_edit_response, multiline_edit_final_response};
+
+    devops::agent::Agent multiline_edit_agent(multiline_edit_llm);
+    auto multiline_edit_task =
+        multiline_edit_agent.CreateTask("Modify ai-edit-multiline.txt with the requested text.");
+    multiline_edit_task = multiline_edit_agent.RunTask(multiline_edit_task);
+    Check(multiline_edit_task.status == TaskStatus::NeedPermission,
+          "AI multiline edits should wait for user permission");
+    multiline_edit_task = multiline_edit_agent.RunTask(multiline_edit_task, true);
+    Check(multiline_edit_task.status == TaskStatus::Done,
+          "approved AI multiline edits should complete");
+    Check(ReadTextFile("ai-edit-multiline.txt") == "updated => value\nnext line",
+          "AI edit_file should preserve structured multiline arguments");
+    fs::remove("ai-edit-multiline.txt", error_code);
+
+    {
+        std::ofstream file("ai-edit-crlf.txt", std::ios::binary);
+        file << "first line\r\nsecond line\r\n";
+    }
+    auto crlf_edit_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse crlf_edit_response;
+    crlf_edit_response.success = true;
+    crlf_edit_response.tool_calls.push_back(
+        {"call-agent-edit-crlf", "edit_file",
+         R"json({"path":"ai-edit-crlf.txt","old_text":"first line\nsecond line","new_text":"updated line\nnext line"})json"});
+    devops::llm::LlmResponse crlf_edit_final_response;
+    crlf_edit_final_response.success = true;
+    crlf_edit_final_response.content = "The CRLF content was updated.";
+    crlf_edit_llm->responses = {crlf_edit_response, crlf_edit_final_response};
+
+    devops::agent::Agent crlf_edit_agent(crlf_edit_llm);
+    auto crlf_edit_task = crlf_edit_agent.CreateTask("Modify ai-edit-crlf.txt.");
+    crlf_edit_task = crlf_edit_agent.RunTask(crlf_edit_task);
+    Check(crlf_edit_task.status == TaskStatus::NeedPermission,
+          "AI CRLF edits should wait for user permission");
+    crlf_edit_task = crlf_edit_agent.RunTask(crlf_edit_task, true);
+    Check(crlf_edit_task.status == TaskStatus::Done,
+          "AI edits should match LF tool arguments against CRLF files");
+    Check(ReadBinaryFile("ai-edit-crlf.txt") == "updated line\r\nnext line\r\n",
+          "AI CRLF edits should preserve the replacement text");
+    fs::remove("ai-edit-crlf.txt", error_code);
 
     devops::llm::DeepSeekConfig missing_key_config;
     missing_key_config.api_key.clear();
