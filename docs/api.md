@@ -184,7 +184,7 @@ skill web_search <query>
 `LlmClient` 是模型推理的 Provider 无关边界。`DeepSeekClient` 通过现有
 `HttpClient` 调用 Chat Completions API，支持普通 assistant 回复和模型返回的
 function tool calls。`Agent` 对自然语言任务构造系统提示词、已保存上下文和工具
-定义，并最多执行 8 轮：
+定义，不设置固定全局轮数上限：
 
 ```text
 LlmClient -> tool_calls -> ToolDispatcher -> tool result -> LlmClient
@@ -193,6 +193,8 @@ LlmClient -> tool_calls -> ToolDispatcher -> tool result -> LlmClient
 当前模型可调用 `read_file`、`write_file`、`edit_file`、`shell_command`、
 `list_files`、`get_working_directory` 和 `web_search`。工具参数会先转换为现有内部
 命令；权限确认会暂停当前 Tool Call，并在用户同意后从同一轮继续执行。
+一次 Web Search 返回有效结果后，后续模型请求不再暴露 `web_search`；连续两次空结果
+也会关闭搜索并要求模型说明限制，防止实时问题因不断改写查询而无法结束。
 
 ```text
 LlmRequest(messages, tools)

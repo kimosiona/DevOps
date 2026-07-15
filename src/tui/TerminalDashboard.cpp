@@ -357,8 +357,10 @@ std::vector<std::string> BuildRuntimeLines(const devops::tui::TuiDashboardViewMo
              << (model.runtime.provider.empty() ? "n/a" : model.runtime.provider);
     identity << "  model=" << (model.runtime.model.empty() ? "n/a" : model.runtime.model);
     if (model.runtime.current_round > 0) {
-        identity << "  round=" << model.runtime.current_round << "/"
-                 << model.runtime.max_rounds;
+        identity << "  round=" << model.runtime.current_round;
+        if (model.runtime.max_rounds > 0) {
+            identity << "/" << model.runtime.max_rounds;
+        }
     } else {
         identity << "  round=n/a";
     }

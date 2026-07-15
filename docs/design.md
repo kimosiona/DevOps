@@ -192,5 +192,5 @@ data/
 | Skill | 基础命令型 executor 已运行 | 按预留接口实现 Web Search executor |
 | MCP | stdio 工具发现、调用和权限检查已运行 | 扩展更多 MCP Server 配置 |
 | Web | Mock 与百炼 Provider 已运行；百炼负责真实搜索 | 增加缓存与重试策略 |
-| AI | `Agent` 已接入 `LlmClient`/DeepSeek；自然语言任务最多循环 8 轮 Tool Calls，并将工具结果回传模型 | 扩展工具覆盖和模型 Provider，同时保持 `ToolDispatcher`/`PermissionManager` 风险控制 |
+| AI | `Agent` 已接入 `LlmClient`/DeepSeek；自然语言任务没有固定全局轮数上限，Web Search 通过有效结果/空结果收敛策略防止循环 | 扩展工具覆盖和模型 Provider，同时保持 `ToolDispatcher`/`PermissionManager` 风险控制 |
 | Permission | 已统一拦截工具风险 | 不让 Skill/MCP 绕过 |

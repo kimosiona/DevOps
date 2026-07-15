@@ -174,6 +174,14 @@ int main(int argc, char* argv[]) {
           }),
           "wide terminals should render plan and tool timeline side by side");
 
+    devops::tui::TuiDashboardViewModel unlimited_round_model = dashboard_model;
+    unlimited_round_model.runtime.current_round = 9;
+    const std::string unlimited_round_dashboard =
+        JoinLines(dashboard.Render(unlimited_round_model, {120, 40}));
+    Check(unlimited_round_dashboard.find("round=9") != std::string::npos &&
+              unlimited_round_dashboard.find("round=9/") == std::string::npos,
+          "TUI runtime should not display a fixed round maximum when none is configured");
+
     devops::tui::TerminalDashboard colored_dashboard(true);
     const std::string colored_dashboard_text =
         JoinLines(colored_dashboard.Render(dashboard_model, {120, 40}));
@@ -965,12 +973,136 @@ int main(int argc, char* argv[]) {
             [](const devops::llm::LlmToolDefinition& tool) { return tool.name == "write_file"; });
         Check(has_read_file && has_write_file,
               "AI agent should provide file tool schemas to the model");
+        const auto supports_general_questions = std::any_of(
+            fake_agent_llm->requests.front().messages.begin(),
+            fake_agent_llm->requests.front().messages.end(),
+            [](const devops::llm::LlmMessage& message) {
+                return message.role == devops::llm::LlmRole::System &&
+                       message.content.find("general questions") != std::string::npos &&
+                       message.content.find("weather") != std::string::npos;
+            });
+        Check(supports_general_questions,
+              "AI agent should explicitly support general and current-information questions");
     }
     if (fake_agent_llm->requests.size() == 2) {
         Check(fake_agent_llm->requests[1].messages.back().role == devops::llm::LlmRole::Tool,
               "AI agent should return the tool result to the model");
         Check(fake_agent_llm->requests[1].messages.back().tool_call_id == "call-agent-read",
               "AI agent should preserve the tool call id when returning a result");
+    }
+
+    auto long_running_agent_llm = std::make_shared<FakeLlmClient>();
+    for (int round = 1; round <= 9; ++round) {
+        devops::llm::LlmResponse tool_response;
+        tool_response.success = true;
+        tool_response.tool_calls.push_back(
+            {"call-long-read-" + std::to_string(round), "read_file",
+             R"json({"path":"flow.txt"})json"});
+        long_running_agent_llm->responses.push_back(tool_response);
+    }
+    devops::llm::LlmResponse long_running_final_response;
+    long_running_final_response.success = true;
+    long_running_final_response.content = "Finished after all requested inspections.";
+    long_running_agent_llm->responses.push_back(long_running_final_response);
+
+    devops::agent::Agent long_running_agent(long_running_agent_llm);
+    auto long_running_task =
+        long_running_agent.CreateTask("Inspect flow.txt thoroughly and report the result.");
+    long_running_task = long_running_agent.RunTask(long_running_task);
+    Check(long_running_task.status == TaskStatus::Done &&
+              long_running_task.result == "Finished after all requested inspections.",
+          "AI tasks should not fail at the old eight-round boundary");
+    Check(long_running_agent_llm->requests.size() == 10,
+          "AI agent should continue beyond eight model/tool rounds when progress is being made");
+
+    auto successful_search_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse successful_search_tool_response;
+    successful_search_tool_response.success = true;
+    successful_search_tool_response.tool_calls.push_back(
+        {"call-search-success", "web_search", R"json({"query":"CMake build"})json"});
+    devops::llm::LlmResponse successful_search_final_response;
+    successful_search_final_response.success = true;
+    successful_search_final_response.content = "Here is the current CMake information.";
+    successful_search_llm->responses = {successful_search_tool_response,
+                                        successful_search_final_response};
+
+    devops::agent::Agent successful_search_agent(successful_search_llm);
+    auto successful_search_task =
+        successful_search_agent.CreateTask("Find current CMake build information.");
+    successful_search_task = successful_search_agent.RunTask(successful_search_task);
+    Check(successful_search_task.status == TaskStatus::Done,
+          "AI agent should answer after a successful web search");
+    if (successful_search_llm->requests.size() == 2) {
+        const auto& follow_up = successful_search_llm->requests[1];
+        const bool still_has_web_search = std::any_of(
+            follow_up.tools.begin(), follow_up.tools.end(),
+            [](const devops::llm::LlmToolDefinition& tool) {
+                return tool.name == "web_search";
+            });
+        Check(!still_has_web_search,
+              "successful web search should be closed before requesting the final answer");
+        Check(follow_up.messages.back().content.find("Answer the user's question now") !=
+                  std::string::npos,
+              "successful web search should tell the model to synthesize instead of searching "
+              "again");
+    }
+
+    auto stubborn_search_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse stubborn_search_start = successful_search_tool_response;
+    devops::llm::LlmResponse stubborn_search_repeat_one;
+    stubborn_search_repeat_one.success = true;
+    stubborn_search_repeat_one.tool_calls.push_back(
+        {"call-search-repeat-1", "web_search", R"json({"query":"CMake latest"})json"});
+    devops::llm::LlmResponse stubborn_search_repeat_two;
+    stubborn_search_repeat_two.success = true;
+    stubborn_search_repeat_two.tool_calls.push_back(
+        {"call-search-repeat-2", "web_search", R"json({"query":"CMake current"})json"});
+    stubborn_search_llm->responses = {stubborn_search_start, stubborn_search_repeat_one,
+                                      stubborn_search_repeat_two};
+
+    devops::agent::Agent stubborn_search_agent(stubborn_search_llm);
+    auto stubborn_search_task = stubborn_search_agent.CreateTask("Find current CMake information.");
+    stubborn_search_task = stubborn_search_agent.RunTask(stubborn_search_task);
+    Check(stubborn_search_task.status == TaskStatus::Done &&
+              stubborn_search_task.result.find("=== Web Search ===") != std::string::npos,
+          "AI agent should return collected results if the model ignores search convergence");
+    Check(stubborn_search_llm->requests.size() == 3,
+          "ignored search convergence should stop without an unbounded model loop");
+
+    auto empty_weather_search_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse first_empty_weather_search;
+    first_empty_weather_search.success = true;
+    first_empty_weather_search.tool_calls.push_back(
+        {"call-weather-1", "web_search", R"json({"query":"武汉 今日天气"})json"});
+    devops::llm::LlmResponse second_empty_weather_search;
+    second_empty_weather_search.success = true;
+    second_empty_weather_search.tool_calls.push_back(
+        {"call-weather-2", "web_search", R"json({"query":"武汉 天气"})json"});
+    devops::llm::LlmResponse unavailable_weather_answer;
+    unavailable_weather_answer.success = true;
+    unavailable_weather_answer.content = "当前搜索 Provider 没有返回武汉天气数据。";
+    empty_weather_search_llm->responses = {first_empty_weather_search,
+                                           second_empty_weather_search,
+                                           unavailable_weather_answer};
+
+    devops::agent::Agent empty_weather_search_agent(empty_weather_search_llm);
+    auto empty_weather_task = empty_weather_search_agent.CreateTask("武汉今天天气怎样？");
+    empty_weather_task = empty_weather_search_agent.RunTask(empty_weather_task);
+    Check(empty_weather_task.status == TaskStatus::Done &&
+              empty_weather_task.result == "当前搜索 Provider 没有返回武汉天气数据。",
+          "general weather questions should stop cleanly when live search has no results");
+    if (empty_weather_search_llm->requests.size() == 3) {
+        const auto& final_weather_request = empty_weather_search_llm->requests[2];
+        const bool still_has_web_search = std::any_of(
+            final_weather_request.tools.begin(), final_weather_request.tools.end(),
+            [](const devops::llm::LlmToolDefinition& tool) {
+                return tool.name == "web_search";
+            });
+        Check(!still_has_web_search,
+              "web search should close after two empty attempts instead of looping");
+        Check(final_weather_request.messages.back().content.find(
+                  "Two searches returned no usable results") != std::string::npos,
+              "empty searches should ask the model for a clear limitation answer");
     }
 
     const std::string large_tool_output(9000, 'x');

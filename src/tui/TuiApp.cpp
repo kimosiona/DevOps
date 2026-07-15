@@ -40,14 +40,21 @@ devops::tui::ViewStatus ToViewStatus(devops::agent::TaskStatus status) {
 }
 
 bool ParseToolExecutionStep(const std::string& step, devops::tui::ToolCallView& call) {
-    constexpr char kPrefix[] = "Tool executed: ";
+    constexpr char kSuccessPrefix[] = "Tool executed: ";
+    constexpr char kFailurePrefix[] = "Tool failed: ";
     constexpr char kDurationMarker[] = ", duration_ms=";
 
-    if (step.rfind(kPrefix, 0) != 0) {
+    std::size_t name_start = 0;
+    if (step.rfind(kSuccessPrefix, 0) == 0) {
+        name_start = sizeof(kSuccessPrefix) - 1;
+        call.status = devops::tui::ViewStatus::Done;
+    } else if (step.rfind(kFailurePrefix, 0) == 0) {
+        name_start = sizeof(kFailurePrefix) - 1;
+        call.status = devops::tui::ViewStatus::Failed;
+    } else {
         return false;
     }
 
-    const std::size_t name_start = sizeof(kPrefix) - 1;
     const std::size_t arguments_start = step.find(" (", name_start);
     if (arguments_start == std::string::npos) {
         call.tool_name = step.substr(name_start);
@@ -136,9 +143,6 @@ devops::tui::TuiDashboardViewModel BuildDashboardViewModel(
     for (const auto& step : task.steps) {
         devops::tui::ToolCallView call;
         if (ParseToolExecutionStep(step, call)) {
-            call.status = task.status == devops::agent::TaskStatus::Failed
-                              ? devops::tui::ViewStatus::Failed
-                              : devops::tui::ViewStatus::Done;
             model.task.tool_calls.push_back(call);
             continue;
         }

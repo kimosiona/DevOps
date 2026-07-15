@@ -42,7 +42,7 @@ struct RuntimeView {
     std::string model;
     std::string network_status;
     int current_round = 0;
-    int max_rounds = 8;
+    int max_rounds = 0;
     std::size_t context_chars = 0;
     long long elapsed_ms = 0;
 };

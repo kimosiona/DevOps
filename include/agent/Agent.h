@@ -28,7 +28,11 @@ class Agent {
         llm::LlmRequest request;
         std::vector<llm::LlmToolCall> tool_calls;
         std::size_t next_tool_call_index = 0;
-        int completed_rounds = 0;
+        std::size_t web_search_attempts = 0;
+        std::size_t closed_web_search_calls = 0;
+        bool web_search_closed = false;
+        bool web_search_has_results = false;
+        std::string latest_web_search_output;
     };
 
     tools::ToolResult ExecuteLlmTask(Task& task, bool permission_approved);
