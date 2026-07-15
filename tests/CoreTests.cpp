@@ -12,6 +12,7 @@
 #include "agent/Agent.h"
 #include "agent/Task.h"
 #include "context/ContextManager.h"
+#include "diagnostics/CiDiagnosis.h"
 #include "llm/DeepSeekClient.h"
 #include "mcp/McpClient.h"
 #include "permission/PermissionManager.h"
@@ -25,6 +26,7 @@
 #include "tools/MockWebSearchProvider.h"
 #include "tools/ToolDispatcher.h"
 #include "tools/WebSearchTool.h"
+#include "tui/TuiDashboard.h"
 
 namespace {
 
