@@ -18,7 +18,7 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 ```
 
 - `read`、`write`、`edit`、`diff`、`shell`、`pwd`、`list` 可用。
-- DeepSeek 已接入自然语言任务，最多执行 8 轮模型/工具交互。
+- DeepSeek 已接入自然语言任务，不再设置固定的模型/工具交互轮数上限。
 - 安全 Shell 命令自动通过；危险命令、AI 写入和编辑保留确认。
 - Web Search 支持 Mock 和百炼 Provider，并包含超时与重试。
 - MCP 支持服务列表、工具发现和调用；本地 `demo` Server 可稳定演示。
@@ -29,17 +29,21 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 
 下一阶段只推进两个特色方向，避免组员同时修改同一套核心代码。
 
-### 1. TUI Dashboard
+### 1. TUI Dashboard（首版已实现）
 
-目标是把当前线性输出升级为执行驾驶舱，至少展示：
+`codex/tui-dashboard` 已把当前线性输出升级为执行驾驶舱：
 
 - 项目/分支状态与 AI 运行状态；
 - 计划步骤、对话结果和工具调用时间线；
 - Diff、权限确认和 CI 诊断摘要；
 - 模型 Provider、轮次、上下文大小、耗时和网络状态。
+- 宽终端双栏、窄终端堆叠以及终端滚动区完整输出；
+- UTF-8/CJK 终端列宽处理，中文内容不会破坏面板边框。
+- 标题、任务状态、错误、权限风险、Diff 和网络状态使用分层颜色。
 
 统一接口：[include/tui/TuiDashboard.h](include/tui/TuiDashboard.h)。实现者只消费
 `TuiDashboardViewModel` 并渲染终端行，不得直接调用 Agent、工具、文件或网络。
+下一步只补键盘事件循环和持续刷新，不再改动该共享 ViewModel 接口。
 
 ### 2. CI Diagnosis
 
@@ -117,7 +121,9 @@ export DASHSCOPE_WEB_SEARCH_RETRIES=1
 Shell 命令，列出目录、查看工作目录或进行网页搜索；每次工具执行仍由
 `ToolDispatcher` 和 `PermissionManager` 处理，写入、编辑和危险命令不会绕过确认。
 
-Agent 最多执行 8 轮“模型请求 → 工具调用 → 工具结果回传”，之后必须给出最终回答。
+Agent 不再用固定轮数中断“模型请求 → 工具调用 → 工具结果回传”。对于 Web Search，
+一次搜索取得有效结果后会关闭本次任务的搜索工具并要求模型立即整理答案；连续两次没有
+有效结果时也会停止搜索并明确报告 Provider/网络限制，避免模型反复改写关键词。
 `read <file>`、`shell <command>`、`history` 等固定命令保持原有直接路由，不会请求模型。
 
 DeepSeek 配置放在仓库外：
@@ -137,6 +143,9 @@ DeepSeek 默认单次请求最多等待 45 秒。超时、连接失败、HTTP 42
 百炼搜索默认每次请求最多等待 45 秒，遇到超时、连接失败、HTTP 429 或 5xx 时重试
 1 次。超时可配置为 5～120 秒，额外重试次数可配置为 0～3。请求会启用
 `forced_search`，减少模型未执行联网检索而返回 0 条来源的情况。
+
+天气等实时问题必须使用 `WEB_SEARCH_PROVIDER=bailian`。默认 `mock` Provider 只有离线
+技术文档样例，不会提供真实天气；此时 Agent 会在两次空结果后说明限制，而不是无限搜索。
 
 DeepSeek AI 推理和百炼联网搜索使用不同的 Provider 和 Key，均不得提交到仓库。
 

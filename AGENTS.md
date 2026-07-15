@@ -49,7 +49,9 @@ baseline is beyond the original milestone document:
   `mcp call <server.tool> [arguments]` are supported.
 - Natural-language tasks use `LlmClient` and `DeepSeekClient`. The model can
   call file, shell, list, working-directory, and Web Search tools, and the
-  results are returned to the model for up to eight rounds.
+  results are returned to the model without a fixed global round limit. Web
+  Search closes after one usable result or two empty attempts so the model
+  must synthesize an answer instead of endlessly rewriting the query.
 - AI-originated shell calls use `PermissionManager`: safe commands such as
   `ls` are auto-approved, while dangerous commands remain high risk. AI file
   writes and edits still require explicit confirmation.

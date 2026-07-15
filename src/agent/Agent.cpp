@@ -1,5 +1,6 @@
 #include "agent/Agent.h"
 
+#include <algorithm>
 #include <cctype>
 #include <memory>
 #include <sstream>
@@ -16,14 +17,35 @@
 #include "tools/HttpClient.h"
 namespace {
 
-constexpr int kMaxLlmRounds = 8;
 constexpr std::size_t kMaxLlmToolResultChars = 8000;
+constexpr std::size_t kMaxEmptyWebSearchAttempts = 2;
+constexpr std::size_t kMaxClosedWebSearchCalls = 2;
 
 const char kCodingAgentSystemPrompt[] =
-    "You are a terminal coding agent. Analyze the user's task and use the provided tools when "
-    "you need project information or must perform a local action. Never invent tool results. "
-    "After receiving tool results, continue until you can give a concise final answer. Respond "
-    "in the user's language.";
+    "You are a terminal AI assistant that can handle both coding tasks and general questions. "
+    "Use local tools only when you need project information or must perform a local action. Use "
+    "web_search for current facts such as weather. Never invent tool results. After one web "
+    "search returns usable results, synthesize the answer immediately instead of rewriting the "
+    "query. If two searches return no usable results, explain that current information could not "
+    "be retrieved instead of searching again. Continue until you can give a concise final answer. "
+    "Respond in the user's language.";
+
+const char kSuccessfulWebSearchInstruction[] =
+    "\n\n[Search control] This search returned usable results. Answer the user's question now "
+    "using these results. Do not call web_search again for this task.";
+
+const char kRetryWebSearchInstruction[] =
+    "\n\n[Search control] No usable result was returned. You may make one more web_search with "
+    "a shorter, broader query, or explain the limitation if another search is unlikely to help.";
+
+const char kExhaustedWebSearchInstruction[] =
+    "\n\n[Search control] Two searches returned no usable results. Do not call web_search again. "
+    "Explain that current information could not be retrieved and suggest checking the configured "
+    "online search provider.";
+
+const char kClosedWebSearchInstruction[] =
+    "Web search is already complete or unavailable for this task. Use the existing tool results "
+    "to answer now. Do not call web_search again.";
 
 const char kMutationToolConstraint[] =
     "The user's request may change local state. Before claiming that any file, command, or "
@@ -395,6 +417,28 @@ std::string FormatToolResult(const devops::tools::ToolResult& result) {
     return "Tool failed: " + result.error;
 }
 
+bool HasUsableWebSearchResults(const devops::tools::ToolResult& result) {
+    return result.success && result.output.find("Results: 0") == std::string::npos;
+}
+
+void RemoveLlmTool(devops::llm::LlmRequest& request, const std::string& tool_name) {
+    request.tools.erase(
+        std::remove_if(request.tools.begin(), request.tools.end(),
+                       [&tool_name](const devops::llm::LlmToolDefinition& tool) {
+                           return tool.name == tool_name;
+                       }),
+        request.tools.end());
+}
+
+std::string BuildWebSearchFallback(bool has_results, const std::string& latest_output) {
+    if (has_results) {
+        return "网页搜索已经取得结果，但模型没有完成摘要。以下是可用的原始搜索结果：\n\n" +
+               latest_output;
+    }
+    return "当前没有检索到可用的实时信息。请确认 WEB_SEARCH_PROVIDER=bailian 且百炼 "
+           "API Key 与网络连接可用，然后重试。";
+}
+
 }  // namespace
 
 namespace devops::agent {
@@ -472,7 +516,11 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
     llm::LlmRequest request;
     std::vector<llm::LlmToolCall> tool_calls;
     std::size_t next_tool_call_index = 0;
-    int completed_rounds = 0;
+    std::size_t web_search_attempts = 0;
+    std::size_t closed_web_search_calls = 0;
+    bool web_search_closed = false;
+    bool web_search_has_results = false;
+    std::string latest_web_search_output;
     int mutation_tool_retries = 0;
     bool approve_pending_tool = false;
     bool has_successful_mutation_tool_execution = false;
@@ -493,7 +541,11 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
         request = pending->second.request;
         tool_calls = pending->second.tool_calls;
         next_tool_call_index = pending->second.next_tool_call_index;
-        completed_rounds = pending->second.completed_rounds;
+        web_search_attempts = pending->second.web_search_attempts;
+        closed_web_search_calls = pending->second.closed_web_search_calls;
+        web_search_closed = pending->second.web_search_closed;
+        web_search_has_results = pending->second.web_search_has_results;
+        latest_web_search_output = pending->second.latest_web_search_output;
         approve_pending_tool = true;
         pending_llm_executions_.erase(pending);
     } else {
@@ -503,6 +555,23 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
     while (true) {
         while (next_tool_call_index < tool_calls.size()) {
             const auto& call = tool_calls[next_tool_call_index];
+
+            if (call.name == "web_search" && web_search_closed) {
+                request.messages.push_back({llm::LlmRole::Tool, kClosedWebSearchInstruction,
+                                            call.name, call.id});
+                task.steps.push_back("AI tool skipped: web_search (search already closed)");
+                ++closed_web_search_calls;
+                ++next_tool_call_index;
+                approve_pending_tool = false;
+                if (closed_web_search_calls >= kMaxClosedWebSearchCalls) {
+                    result.success = true;
+                    result.output =
+                        BuildWebSearchFallback(web_search_has_results, latest_web_search_output);
+                    return result;
+                }
+                continue;
+            }
+
             const auto command = BuildLlmToolCommand(call);
 
             if (!command.success) {
@@ -516,8 +585,14 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
             }
 
             if (RequiresExplicitAiApproval(call.name) && !approve_pending_tool) {
-                pending_llm_executions_[task.id] = {
-                    request, tool_calls, next_tool_call_index, completed_rounds};
+                pending_llm_executions_[task.id] = {request,
+                                                    tool_calls,
+                                                    next_tool_call_index,
+                                                    web_search_attempts,
+                                                    closed_web_search_calls,
+                                                    web_search_closed,
+                                                    web_search_has_results,
+                                                    latest_web_search_output};
                 return BuildAiPermissionResult(call, command);
             }
 
@@ -525,14 +600,40 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
                 tool_dispatcher_.Execute(command.command, approve_pending_tool);
             approve_pending_tool = false;
             if (tool_result.need_permission) {
-                pending_llm_executions_[task.id] = {
-                    request, tool_calls, next_tool_call_index, completed_rounds};
+                pending_llm_executions_[task.id] = {request,
+                                                    tool_calls,
+                                                    next_tool_call_index,
+                                                    web_search_attempts,
+                                                    closed_web_search_calls,
+                                                    web_search_closed,
+                                                    web_search_has_results,
+                                                    latest_web_search_output};
                 return tool_result;
             }
 
+            std::string formatted_tool_result = FormatToolResult(tool_result);
+            if (call.name == "web_search") {
+                ++web_search_attempts;
+                latest_web_search_output = formatted_tool_result;
+                web_search_has_results = HasUsableWebSearchResults(tool_result);
+                if (web_search_has_results) {
+                    web_search_closed = true;
+                    formatted_tool_result += kSuccessfulWebSearchInstruction;
+                    RemoveLlmTool(request, "web_search");
+                } else if (web_search_attempts >= kMaxEmptyWebSearchAttempts) {
+                    web_search_closed = true;
+                    formatted_tool_result += kExhaustedWebSearchInstruction;
+                    RemoveLlmTool(request, "web_search");
+                } else {
+                    formatted_tool_result += kRetryWebSearchInstruction;
+                }
+            }
+
             request.messages.push_back(
-                {llm::LlmRole::Tool, FormatToolResult(tool_result), call.name, call.id});
-            task.steps.push_back("Tool executed: " + call.name + " (" + command.command + ")");
+                {llm::LlmRole::Tool, formatted_tool_result, call.name, call.id});
+            task.steps.push_back(std::string(tool_result.success ? "Tool executed: "
+                                                                 : "Tool failed: ") +
+                                 call.name + " (" + command.command + ")");
             logger_.LogToolExecution(task.id, tool_result.tool_name.empty() ? call.name : tool_result.tool_name,
                                      command.command, tool_result.duration_ms);
             if (IsRelevantLocalMutationTool(call) && tool_result.success &&
@@ -549,12 +650,6 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
             ++next_tool_call_index;
         }
 
-        if (completed_rounds >= kMaxLlmRounds) {
-            result.error = "AI tool-call limit reached (8 rounds).";
-            return result;
-        }
-
-        ++completed_rounds;
         const auto llm_response = llm_client_->Complete(request);
         if (!llm_response.success) {
             result.error = "AI request failed: " + llm_response.error;
@@ -705,7 +800,8 @@ Task Agent::RunTask(Task task, bool permission_approved) {
         if (result.has_tool_execution) {
             logger_.LogToolExecution(task.id, result.tool_name, result.tool_params,
                                      result.duration_ms);
-            task.steps.push_back("Tool executed: " + result.tool_name + " (" + result.tool_params +
+            task.steps.push_back(std::string(result.success ? "Tool executed: " : "Tool failed: ") +
+                                 result.tool_name + " (" + result.tool_params +
                                  ", duration_ms=" + std::to_string(result.duration_ms) + ")");
         }
     }
