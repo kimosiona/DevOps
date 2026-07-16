@@ -112,7 +112,8 @@ InputEvent ReadInputEvent() {
                                                            : InputKind::Submit,
                     {}};
         }
-        if ((control_pressed && key_event.wVirtualKeyCode == 'J') || character == L'\n') {
+        if ((HasRecordedControl(key_event) && key_event.wVirtualKeyCode == 'J') ||
+            character == L'\n') {
             return {InputKind::Newline, {}};
         }
         if (key_event.wVirtualKeyCode == VK_ESCAPE) {
