@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(DevOps)
+project(DevOpsAgent VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +11,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 if(MSVC)
     add_compile_options(/utf-8)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
 add_library(devops_core
@@ -23,6 +24,7 @@ add_library(devops_core
     src/llm/DeepSeekClient.cpp
     src/permission/PermissionManager.cpp
     src/permission/RiskLevel.cpp
+    src/runtime/RuntimePaths.cpp
     src/mcp/McpJson.cpp
     src/mcp/McpArguments.cpp
     src/mcp/McpStdioTransport.cpp
@@ -52,6 +54,8 @@ add_library(devops_core
 
 target_include_directories(devops_core PUBLIC include)
 
+target_compile_definitions(devops_core PUBLIC DEVOPS_AGENT_VERSION="${PROJECT_VERSION}")
+
 target_link_libraries(devops_core
     PRIVATE
         CURL::libcurl
@@ -69,6 +73,13 @@ add_executable(devops_app
 
 target_link_libraries(devops_app PRIVATE devops_core)
 
+include(GNUInstallDirs)
+
+install(TARGETS devops_app RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY config/ DESTINATION config)
+install(FILES README.md DESTINATION .)
+install(DIRECTORY docs/ DESTINATION docs FILES_MATCHING PATTERN "*.md")
+
 include(CTest)
 
 if(BUILD_TESTING)
@@ -85,3 +96,26 @@ if(BUILD_TESTING)
         TIMEOUT 120
     )
 endif()
+
+set(CPACK_PACKAGE_NAME "ai-coding-agent")
+set(CPACK_PACKAGE_VENDOR "Wuhan University DevOps Practice Team")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Portable C++ terminal AI coding agent")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+if(APPLE)
+    set(CPACK_GENERATOR "TGZ;ZIP")
+    if(CMAKE_OSX_ARCHITECTURES MATCHES "arm64.*x86_64|x86_64.*arm64")
+        set(CPACK_SYSTEM_NAME "macOS-universal2")
+    else()
+        set(CPACK_SYSTEM_NAME "macOS-${CMAKE_SYSTEM_PROCESSOR}")
+    endif()
+elseif(WIN32)
+    set(CPACK_GENERATOR "ZIP")
+    set(CPACK_SYSTEM_NAME "Windows-${CMAKE_SYSTEM_PROCESSOR}")
+else()
+    set(CPACK_GENERATOR "TGZ")
+    set(CPACK_SYSTEM_NAME "Linux-${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+set(CPACK_PACKAGE_FILE_NAME
+    "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${CPACK_SYSTEM_NAME}")
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
+include(CPack)

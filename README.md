@@ -118,6 +118,50 @@ ctest --test-dir build --output-on-failure
 ./build/devops_app
 ```
 
+## Portable packages
+
+程序支持从安装包目录读取 `config/*.json`，同时继续在启动目录或 `--project` 指定目录
+中执行开发工具。History、Context 与运行日志保存在用户数据目录，不会写入被分析的项目：
+
+- macOS：`~/Library/Application Support/DevOpsAgent`
+- Windows：`%APPDATA%\\DevOpsAgent`
+- Linux：`$XDG_STATE_HOME/devops-agent` 或 `~/.local/state/devops-agent`
+
+macOS/Linux 生成 Release 压缩包；macOS 默认构建可同时运行于 Apple Silicon 与 Intel
+Mac 的 `universal2` 版本：
+
+```bash
+./scripts/package.sh
+```
+
+解压后可以从任意目录运行：
+
+```bash
+bin/devops_app --doctor
+bin/devops_app --project /path/to/project
+```
+
+Windows 推荐在 Windows 10/11 + Visual Studio 2022 C++ 工具链上构建，并使用静态依赖，
+以减少目标机器的运行库要求。以 vcpkg 为例：
+
+```powershell
+vcpkg install curl:x64-windows-static nlohmann-json:x64-windows-static
+cmake -S . -B build-package -A x64 -DBUILD_TESTING=OFF `
+  -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-static
+cmake --build build-package --config Release --target devops_app
+cpack --config build-package/CPackConfig.cmake -C Release -B build-package/dist
+```
+
+配置好 `VCPKG_ROOT` 后，也可以直接执行：
+
+```powershell
+.\scripts\package-windows.ps1
+```
+
+`--doctor` 会显示实际可执行文件、项目、配置和用户数据路径，并检查三个发行配置文件。
+`DEVOPS_AGENT_CONFIG_DIR` 与 `DEVOPS_AGENT_STATE_DIR` 可用于覆盖默认目录。
+
 ## GitLab CI/CD
 
 Pipeline 按以下顺序执行：

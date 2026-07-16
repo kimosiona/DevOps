@@ -13,6 +13,7 @@
 #include "McpJson.h"
 #include "McpProtocol.h"
 #include "McpStdioTransport.h"
+#include "runtime/RuntimePaths.h"
 #include "tools/HttpClient.h"
 
 namespace {
@@ -338,11 +339,13 @@ const std::string& McpClient::LastError() const {
 }
 
 bool McpClient::LoadConfig() {
-    const std::vector<std::string> paths = {
-        "config/mcp_servers.json",
-        "../config/mcp_servers.json",
-        "../../config/mcp_servers.json",
-    };
+    std::vector<std::string> paths;
+    const auto packaged_config = runtime::ResolveConfigFile("mcp_servers.json");
+    if (!packaged_config.empty()) {
+        paths.push_back(packaged_config.string());
+    }
+    paths.insert(paths.end(), {"config/mcp_servers.json", "../config/mcp_servers.json",
+                               "../../config/mcp_servers.json"});
 
     for (const auto& path : paths) {
         if (LoadFromFile(path)) {

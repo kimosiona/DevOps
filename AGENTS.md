@@ -51,6 +51,10 @@ available through the `ci rescue` commands described below.
 - AI `edit_file` calls pass `path`, `old_text`, and `new_text` directly to
   `ToolDispatcher::ExecuteEdit`; do not serialize structured edit arguments
   through the user-facing `edit <path> <old> => <new>` command syntax.
+- Portable archives are produced through `scripts/package.sh`/CPack. Installed
+  binaries resolve `config/*.json` relative to the package, accept
+  `--project <directory>`, and keep history, context, and logs in the platform
+  user-state directory. `--doctor` verifies the resolved paths.
 - Skills load from `config/skills.json`. Enabled demo Skills include
   `file_summary`, `shell_command`, `web_search`, `build_project`, and
   `run_tests`. Skill executors return internal commands to `ToolDispatcher`,
@@ -155,6 +159,7 @@ Equivalent helper scripts are available:
 ./scripts/build.sh
 ./scripts/test.sh
 ./scripts/run.sh
+./scripts/package.sh
 ```
 
 `CMakeLists.txt` must list every new `.cpp` file. In particular,

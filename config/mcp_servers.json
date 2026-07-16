@@ -9,7 +9,7 @@
     "remote_setup": [
       "Copy the remote-example entry, give it a unique name, set endpoint to the service MCP URL, and change enabled to true.",
       "If the service uses an API key, replace <API_KEY> in headers.Authorization. Do not commit a real key to Git.",
-      "Restart devops_app after changing this file, then run mcp tools to discover available tools."
+      "Restart devops_app after changing this file, then run mcp tools to discover available tools. Installed packages load this file from their config directory."
     ],
     "limitations": "Custom HTTP headers are supported. OAuth dynamic registration and legacy standalone SSE transport are not implemented."
   },

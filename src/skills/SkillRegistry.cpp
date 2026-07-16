@@ -7,6 +7,7 @@
 #include <string>
 #include <utility>
 
+#include "runtime/RuntimePaths.h"
 #include "skills/BuiltinSkills.h"
 #include "skills/WebSearchSkillExecutor.h"
 
@@ -51,11 +52,13 @@ SkillRegistry::SkillRegistry() {
         std::make_unique<CommandSkillExecutor>("builtin:git_status", "Show the current Git status.",
                                                "shell git status --short --branch", false));
     RegisterExecutor(std::make_unique<WebSearchSkillExecutor>());
-    const std::vector<std::string> paths = {
-        "config/skills.json",
-        "../config/skills.json",
-        "../../config/skills.json",
-    };
+    std::vector<std::string> paths;
+    const auto packaged_config = runtime::ResolveConfigFile("skills.json");
+    if (!packaged_config.empty()) {
+        paths.push_back(packaged_config.string());
+    }
+    paths.insert(paths.end(),
+                 {"config/skills.json", "../config/skills.json", "../../config/skills.json"});
 
     for (const auto& path : paths) {
         if (LoadFromFile(path)) {

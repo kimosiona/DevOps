@@ -14,6 +14,8 @@
 #include <unordered_set>
 #include <utility>
 
+#include "runtime/RuntimePaths.h"
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -79,7 +81,8 @@ void RemoveTemporaryFile(const fs::path& temporary_path) {
 
 }  // namespace
 
-ContextManager::ContextManager() : ContextManager("data/context.json", {}) {}
+ContextManager::ContextManager()
+    : ContextManager(runtime::ResolveStateFile("context.json", "data/context.json").string(), {}) {}
 
 ContextManager::ContextManager(std::string context_path, ContextLimits limits)
     : context_path_(std::move(context_path)), limits_(limits) {
