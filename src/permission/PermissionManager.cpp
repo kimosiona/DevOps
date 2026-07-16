@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "runtime/RuntimePaths.h"
+
 namespace fs = std::filesystem;
 
 namespace devops::permission {
@@ -143,6 +145,11 @@ std::vector<std::string> ParseStringArray(const std::string& json, const std::st
 std::string FindConfigPath(const std::string& requested_path) {
     if (!requested_path.empty() && fs::exists(requested_path)) {
         return requested_path;
+    }
+
+    const fs::path packaged_config = runtime::ResolveConfigFile("permissions.json", fs::path());
+    if (!packaged_config.empty()) {
+        return packaged_config.string();
     }
 
     std::error_code ec;

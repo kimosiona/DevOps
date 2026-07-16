@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "runtime/RuntimePaths.h"
+
 using json = nlohmann::json;
 
 namespace devops::storage {
@@ -73,7 +75,8 @@ agent::Task JsonToTask(const json& value) {
 
 }  // namespace
 
-Storage::Storage() : history_path_("data/history.json") {
+Storage::Storage()
+    : history_path_(runtime::ResolveStateFile("history.json", "data/history.json").string()) {
     EnsureDataDirectory();
 }
 

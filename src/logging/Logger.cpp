@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "logging/LogEvent.h"
+#include "runtime/RuntimePaths.h"
 
 namespace devops::logging {
 namespace {
@@ -51,7 +52,12 @@ std::string EscapeJson(const std::string& value) {
 
 }  // namespace
 
-Logger::Logger(std::string log_path) : log_path_(std::move(log_path)) {}
+Logger::Logger(std::string log_path) {
+    if (log_path == "logs/execution.log") {
+        log_path = runtime::ResolveStateFile("execution.log", log_path).string();
+    }
+    log_path_ = std::move(log_path);
+}
 
 void Logger::LogUserInput(const std::string& task_id, const std::string& input) {
     Log(task_id, "user_input", input);
