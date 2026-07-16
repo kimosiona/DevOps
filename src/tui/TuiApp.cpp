@@ -138,8 +138,9 @@ bool IsDiffCommand(const std::string& input) {
     return input == "diff" || input.rfind("diff ", 0) == 0;
 }
 
-bool IsCiDiagnosisCommand(const std::string& input) {
-    return input == "ci diagnose" || input.rfind("ci diagnose ", 0) == 0;
+bool IsCiCommand(const std::string& input) {
+    return input == "ci diagnose" || input.rfind("ci diagnose ", 0) == 0 ||
+           input == "ci rescue" || input.rfind("ci rescue ", 0) == 0;
 }
 
 std::string ValueAfterPrefix(const std::string& line, const std::string& prefix) {
@@ -151,6 +152,9 @@ devops::tui::DiagnosticSummaryView BuildDiagnosticSummary(
     devops::tui::DiagnosticSummaryView view;
     view.visible = true;
     view.status = ToViewStatus(task.status);
+    if (task.input == "ci rescue" || task.input.rfind("ci rescue ", 0) == 0) {
+        view.heading = "RED2GREEN CI RESCUE";
+    }
 
     if (!task.error.empty()) {
         view.title = task.error;
@@ -235,7 +239,7 @@ devops::tui::TuiDashboardViewModel BuildDashboardViewModel(const devops::agent::
         model.task.diff = task.result;
         model.task.output.clear();
     }
-    if (IsCiDiagnosisCommand(input)) {
+    if (IsCiCommand(input)) {
         model.diagnostics = BuildDiagnosticSummary(task);
     }
 
@@ -251,6 +255,8 @@ devops::tui::TuiDashboardViewModel BuildDashboardViewModel(const devops::agent::
     if (task.status == devops::agent::TaskStatus::NeedPermission) {
         model.permission.visible = true;
         model.permission.request = task.permission_request;
+        model.permission.diff = task.proposed_diff;
+        model.task.diff = task.proposed_diff;
     }
     return model;
 }
@@ -337,7 +343,7 @@ int TuiApp::Run() {
                 .count();
         };
 
-        if (task.status == agent::TaskStatus::NeedPermission) {
+        while (task.status == agent::TaskStatus::NeedPermission) {
             PrintDashboard(BuildDashboardViewModel(task, input, elapsed_ms()));
             std::cout << Color::Yellow << "Allow this operation? [y/N]: " << Color::Reset;
 
@@ -436,6 +442,10 @@ void TuiApp::PrintHelp() const {
               << " Diagnose a local GitLab CI job log\n";
     std::cout << "  " << Color::Green << "ci diagnose gitlab <job-id>" << Color::Reset
               << " Collect and diagnose a GitLab job\n";
+    std::cout << "  " << Color::Green << "ci rescue latest [branch]" << Color::Reset
+              << " Find, reproduce, repair, and verify the latest failed job\n";
+    std::cout << "  " << Color::Green << "ci rescue gitlab <job-id>" << Color::Reset
+              << " Rescue a specific failed GitLab job\n";
     std::cout << "  " << Color::Green << "mcp tools" << Color::Reset
               << "         List available MCP tools\n";
     std::cout << "  " << Color::Green << "mcp servers" << Color::Reset
@@ -458,6 +468,7 @@ void TuiApp::PrintHelp() const {
     std::cout << "  " << Color::Gray << "web search CMake build\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "ci diagnose job.log\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "ci diagnose gitlab 12345\n" << Color::Reset;
+    std::cout << "  " << Color::Gray << "ci rescue latest\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp servers\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp tools\n" << Color::Reset;
     std::cout << "  " << Color::Gray << "mcp call list_allowed_directories\n" << Color::Reset;
@@ -566,10 +577,12 @@ void TuiApp::PrintHelp(const std::string& command) const {
          {"web search CMake build", "web search MCP stdio transport"},
          {"web search"}},
         {"ci",
-         "ci diagnose <job-log-file> | ci diagnose gitlab <job-id>",
-         "Diagnoses local logs or collects GitLab Job/Pipeline/Trace evidence after approval.",
-         {"ci diagnose job.log", "ci diagnose logs/gitlab-job.log", "ci diagnose gitlab 12345"},
-         {"ci diagnose"}},
+         "ci diagnose <job-log-file> | ci diagnose gitlab <job-id> | ci rescue latest [branch] | "
+         "ci rescue gitlab <job-id>",
+         "Diagnoses CI evidence or runs the permission-gated Red2Green local rescue workflow.",
+         {"ci diagnose job.log", "ci diagnose gitlab 12345", "ci rescue latest",
+          "ci rescue latest main", "ci rescue gitlab 12345"},
+         {"ci diagnose", "ci rescue"}},
         {"mcp",
          "mcp servers | mcp tools | mcp call <tool> [args]",
          "Lists MCP servers, lists discoverable tools, or calls one MCP tool.",

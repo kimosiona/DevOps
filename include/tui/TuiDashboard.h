@@ -56,6 +56,7 @@ struct PermissionPromptView {
 struct DiagnosticSummaryView {
     bool visible = false;
     ViewStatus status = ViewStatus::Pending;
+    std::string heading = "CI DIAGNOSIS";
     std::string title;
     std::vector<std::string> findings;
 };

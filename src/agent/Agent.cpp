@@ -222,13 +222,15 @@ bool IsDirectCommand(const std::string& input) {
     if (trimmed == "history" || trimmed == "history clear" || trimmed == "diff" ||
         trimmed == "pwd" || trimmed == "list" || trimmed == "ls" || trimmed == "skills" ||
         trimmed == "mcp tools" || trimmed == "mcp servers" || trimmed == "mcp_tools" ||
-        trimmed == "mcp_servers" || trimmed == "web search" || trimmed == "ci diagnose") {
+        trimmed == "mcp_servers" || trimmed == "web search" || trimmed == "ci diagnose" ||
+        trimmed == "ci rescue") {
         return true;
     }
 
     static const std::vector<std::string> prefixes = {
         "read ", "write ", "edit ", "shell ", "run ", "history ", "diff ", "list ",
         "ls ", "skill ", "replay ", "rerun ", "web search ", "mcp ", "ci diagnose ",
+        "ci rescue ",
     };
     for (const auto& prefix : prefixes) {
         if (trimmed.rfind(prefix, 0) == 0) {
@@ -711,6 +713,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
     task.status = TaskStatus::Planning;
     task.steps.push_back("Planning task");
     task.need_permission = false;
+    task.proposed_diff.clear();
 
     const std::string input = Trim(task.input);
     std::string context_message_type = "text";
@@ -739,7 +742,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             "edit <file> <old> => <new>, shell <command>, history, "
             "history <task-id>, history clear, context, context clear, "
             "replay <task-id>, rerun <task-id>, web search <query>, "
-            "ci diagnose <job-log-file>, mcp servers, mcp tools, "
+            "ci diagnose <job-log-file>, ci rescue latest [branch], mcp servers, mcp tools, "
             "mcp call <tool> [args], exit";
         task.status = TaskStatus::Done;
     } else if (input == "context") {
@@ -791,6 +794,7 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             task.status = TaskStatus::NeedPermission;
             task.need_permission = true;
             task.permission_request = result.permission_request;
+            task.proposed_diff = result.proposed_diff;
             task.error = result.error;
             logger_.LogPermissionRequired(
                 task.id, result.permission_request.action, result.permission_request.target,
@@ -845,6 +849,7 @@ Task Agent::DenyPermission(Task task) {
     const std::string previous_status = ToString(task.status);
     task.status = TaskStatus::Failed;
     task.need_permission = false;
+    task.proposed_diff.clear();
     task.error = "Permission denied by user.";
     task.steps.push_back("Permission denied");
 

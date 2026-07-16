@@ -71,6 +71,16 @@ AI 编程智能体。
 - 展示工具输出。
 - 展示最终结果。
 
+### CI 诊断与 Red2Green 救援
+
+- 支持分析本地 CI Job 日志，也支持在确认后读取 GitLab Job、Pipeline 与 Trace 证据。
+- 支持自动发现项目或指定分支最近一个非 `allow_failure` 的失败 Job。
+- 报告必须区分根因、证据、建议和证据完整性，不能把猜测伪装成结论。
+- 支持从证据生成确定性的本地复现计划，并在执行前展示命令与可能的修复 Diff。
+- GitLab 读取与本地修改/执行必须分别确认；拒绝确认时不得产生相应副作用。
+- 自动修改仅允许命中窄而可验证的修复规则，完成后必须运行 CMake/CTest 验证。
+- 不自动提交或推送修复；基础设施类故障不得伪装成本地代码修复。
+
 ## 非功能要求
 
 - 使用 C++17 或更高版本。
@@ -83,7 +93,7 @@ AI 编程智能体。
 ## DevOps 要求
 
 - 使用 Git 管理版本。
-- 使用 Jenkins 自动构建和测试。
+- 使用 GitLab CI 自动构建和测试。
 - 使用 Ansible 自动部署。
 - 使用 SonarQube 做静态代码分析。
 
@@ -92,6 +102,6 @@ AI 编程智能体。
 - 项目文档完整描述需求、设计和里程碑。
 - 项目目录结构能支撑 TUI、Agent、工具、Skill、存储和权限模块。
 - 本地构建脚本能调用 CMake。
-- Jenkinsfile 和 Ansible 目录存在。
-- GitLab Pipeline 分离 Build、Test 和 Deploy；测试必须阻止失败提交继续部署，部署必须
-  使用同一 Commit 的 Build artifact，并验证最终二进制可执行。
+- GitLab CI 与 Ansible 目录存在。
+- GitLab Pipeline 分离 Build、Test 和 Deploy；测试必须阻止失败提交继续部署。每个 Job
+  使用独立构建目录，Deploy 从同一 Commit 重新构建并验证最终二进制可执行。

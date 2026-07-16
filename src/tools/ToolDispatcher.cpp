@@ -8,8 +8,10 @@
 #include <string>
 #include <system_error>
 #include <unordered_set>
+#include <vector>
 
 #include "context/ContextManager.h"
+#include "diagnostics/CiRescue.h"
 #include "diagnostics/GitLabCiEvidenceCollector.h"
 #include "diagnostics/RuleBasedCiDiagnosisEngine.h"
 #include "storage/HistoryStorage.h"
@@ -250,6 +252,37 @@ bool TryParseGitLabCiDiagnosisCommand(const std::string& input, std::string& job
     return !job_id.empty() && job_id.find_first_of(" \t\n\r") == std::string::npos;
 }
 
+struct CiRescueCommand {
+    bool latest = false;
+    std::string value;
+};
+
+bool TryParseCiRescueCommand(const std::string& input, CiRescueCommand& command) {
+    const std::string trimmed = Trim(input);
+    const std::string prefix = "ci rescue ";
+    if (trimmed.rfind(prefix, 0) != 0) {
+        return false;
+    }
+
+    std::istringstream stream(trimmed.substr(prefix.size()));
+    std::string mode;
+    std::string extra;
+    stream >> mode;
+    if (mode == "latest") {
+        command.latest = true;
+        stream >> command.value;
+        stream >> extra;
+        return extra.empty();
+    }
+    if (mode == "gitlab") {
+        command.latest = false;
+        stream >> command.value;
+        stream >> extra;
+        return !command.value.empty() && extra.empty();
+    }
+    return false;
+}
+
 std::string McpBaseToolName(const std::string& tool_name) {
     const auto separator = tool_name.rfind('.');
     std::string base_name =
@@ -332,6 +365,58 @@ std::string FirstLine(const std::string& text) {
     return newline == std::string::npos ? text : text.substr(0, newline);
 }
 
+std::filesystem::path FindCiProjectRoot(std::filesystem::path start) {
+    std::error_code error;
+    start = std::filesystem::weakly_canonical(start, error);
+    if (error) {
+        return start;
+    }
+
+    for (std::filesystem::path current = start; !current.empty();) {
+        if (std::filesystem::is_regular_file(current / "CMakeLists.txt", error) && !error &&
+            std::filesystem::is_regular_file(current / ".gitlab-ci.yml", error) && !error) {
+            return current;
+        }
+        const std::filesystem::path parent = current.parent_path();
+        if (parent == current) {
+            break;
+        }
+        current = parent;
+    }
+    return start;
+}
+
+std::string TailForReport(const std::string& text, std::size_t maximum_chars = 12000) {
+    if (text.size() <= maximum_chars) {
+        return text;
+    }
+    return "[earlier output omitted]\n" + text.substr(text.size() - maximum_chars);
+}
+
+std::string IndentForReport(const std::string& text) {
+    std::istringstream input(text);
+    std::ostringstream output;
+    std::string line;
+    while (std::getline(input, line)) {
+        output << "    " << line << "\n";
+    }
+    return output.str();
+}
+
+std::string BuildCiRescueTarget(const devops::diagnostics::CiRescuePlan& plan,
+                                const std::string& job_id) {
+    std::ostringstream target;
+    target << "job=" << job_id;
+    if (plan.repair.available) {
+        target << ", repair=" << plan.repair.path << " (" << plan.repair.old_text << " -> "
+               << plan.repair.new_text << ")";
+    }
+    for (const auto& step : plan.steps) {
+        target << ", command=" << step.command;
+    }
+    return target.str();
+}
+
 std::string BuildTaskDetail(const devops::agent::Task& task, const std::string& title) {
     std::ostringstream output;
     output << "=== " << title << ": " << task.id << " ===\n";
@@ -360,7 +445,10 @@ std::string BuildTaskDetail(const devops::agent::Task& task, const std::string& 
 
 namespace devops::tools {
 
-ToolDispatcher::ToolDispatcher() {
+ToolDispatcher::ToolDispatcher() : ToolDispatcher(nullptr) {}
+
+ToolDispatcher::ToolDispatcher(std::shared_ptr<const HttpClient> gitlab_http_client)
+    : gitlab_http_client_(std::move(gitlab_http_client)) {
     std::error_code error;
     shell_working_directory_ = std::filesystem::current_path(error);
 
@@ -371,6 +459,12 @@ ToolDispatcher::ToolDispatcher() {
 
 ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_approved) {
     std::string path;
+    const std::string trimmed_input = Trim(input);
+    CiRescueCommand rescue_command;
+    const bool is_rescue_command = TryParseCiRescueCommand(input, rescue_command);
+    if (!is_rescue_command && pending_ci_rescue_.has_value()) {
+        pending_ci_rescue_.reset();
+    }
 
     if (input == "history") {
         return ExecuteHistory();
@@ -385,17 +479,17 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
     }
 
     if (input == "list" || input == "ls") {
-    return ExecuteList(".");
+        return ExecuteList(".");
     }
 
     if (input.rfind("list ", 0) == 0) {
-    std::string path = Trim(input.substr(5));
-    return ExecuteList(path);
+        std::string path = Trim(input.substr(5));
+        return ExecuteList(path);
     }
 
     if (input.rfind("ls ", 0) == 0) {
-    std::string path = Trim(input.substr(3));
-    return ExecuteList(path);
+        std::string path = Trim(input.substr(3));
+        return ExecuteList(path);
     }
 
     std::string task_id;
@@ -440,6 +534,18 @@ ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_app
         ToolResult result;
         result.error = "Usage: ci diagnose gitlab <job-id>";
         return result;
+    }
+
+    if (trimmed_input == "ci rescue" ||
+        (trimmed_input.rfind("ci rescue ", 0) == 0 && !is_rescue_command)) {
+        ToolResult result;
+        result.error = "Usage: ci rescue latest [branch] | ci rescue gitlab <job-id>";
+        return result;
+    }
+
+    if (is_rescue_command) {
+        return ExecuteGitLabCiRescue(trimmed_input, rescue_command.latest, rescue_command.value,
+                                     permission_approved);
     }
 
     std::string gitlab_job_id;
@@ -861,8 +967,11 @@ ToolResult ToolDispatcher::ExecuteCiDiagnosis(const std::string& path,
 ToolResult ToolDispatcher::ExecuteGitLabCiDiagnosis(const std::string& job_id,
                                                     bool permission_approved) const {
     const diagnostics::GitLabCiConfig config = diagnostics::ReadGitLabCiConfigFromEnvironment();
-    diagnostics::GitLabCiEvidenceCollector collector(
-        config, std::make_shared<CurlHttpClient>(config.timeout_seconds));
+    std::shared_ptr<const HttpClient> http_client = gitlab_http_client_;
+    if (http_client == nullptr) {
+        http_client = std::make_shared<CurlHttpClient>(config.timeout_seconds);
+    }
+    diagnostics::GitLabCiEvidenceCollector collector(config, http_client);
 
     ToolResult result;
     const std::string configuration_error = collector.ValidateConfiguration();
@@ -902,6 +1011,229 @@ ToolResult ToolDispatcher::ExecuteGitLabCiDiagnosis(const std::string& job_id,
     result.success = true;
     result.output = output.str();
     MarkExecution(result, "GitLabCiEvidenceCollector", "job_id=" + job_id, started_at);
+    return result;
+}
+
+ToolResult ToolDispatcher::ExecuteGitLabCiRescue(const std::string& request_key, bool latest,
+                                                 const std::string& value,
+                                                 bool permission_approved) {
+    if (pending_ci_rescue_.has_value() && pending_ci_rescue_->request_key == request_key) {
+        if (!permission_approved) {
+            pending_ci_rescue_.reset();
+        } else {
+            const auto started_at = std::chrono::steady_clock::now();
+            PendingCiRescueExecution pending = std::move(*pending_ci_rescue_);
+            pending_ci_rescue_.reset();
+
+            std::ostringstream output;
+            output << "=== Red2Green CI Rescue ===\n";
+            output << "Job: " << pending.collection.diagnosis_request.target.job_id;
+            if (!pending.discovered_job.name.empty()) {
+                output << " (" << pending.discovered_job.name << ")";
+            }
+            output << "\n";
+            if (!pending.collection.diagnosis_request.target.pipeline_id.empty()) {
+                output << "Pipeline: " << pending.collection.diagnosis_request.target.pipeline_id
+                       << "\n";
+            }
+            if (!pending.collection.diagnosis_request.target.branch.empty()) {
+                output << "Branch: " << pending.collection.diagnosis_request.target.branch << "\n";
+            }
+            output << "\nRemote diagnosis:\n";
+            output << diagnostics::FormatCiDiagnosisReport(pending.diagnosis,
+                                                           pending.collection.diagnosis_request);
+            output << "\n" << diagnostics::FormatCiRescuePlan(pending.plan);
+            output << "Execution:\n";
+
+            bool verification_passed = true;
+            bool repair_applied = false;
+            if (pending.plan.repair.available) {
+                const auto edit_result =
+                    ExecuteEdit(pending.plan.repair.path, pending.plan.repair.old_text,
+                                pending.plan.repair.new_text, true);
+                if (edit_result.success) {
+                    repair_applied = true;
+                    output << "[fixed] " << pending.plan.repair.path << ": "
+                           << pending.plan.repair.old_text << " -> " << pending.plan.repair.new_text
+                           << "\n";
+                } else {
+                    verification_passed = false;
+                    output << "[failed] Repair could not be applied: " << edit_result.error << "\n";
+                }
+            }
+
+            if (verification_passed) {
+                ShellTool shell_tool;
+                ShellOptions options;
+                options.workingDirectory = pending.workspace_root;
+                options.timeout = std::chrono::milliseconds(120000);
+                for (const auto& step : pending.plan.steps) {
+                    const auto shell_result = shell_tool.Execute(step.command, options);
+                    output << (shell_result.success ? "[passed] " : "[failed] ") << step.title
+                           << "\n";
+                    output << "    $ " << step.command << "\n";
+                    std::string step_output = shell_result.output;
+                    if (!shell_result.errorOutput.empty()) {
+                        if (!step_output.empty() && step_output.back() != '\n') {
+                            step_output.push_back('\n');
+                        }
+                        step_output += shell_result.errorOutput;
+                    }
+                    if (!shell_result.error.empty()) {
+                        if (!step_output.empty() && step_output.back() != '\n') {
+                            step_output.push_back('\n');
+                        }
+                        step_output += shell_result.error;
+                    }
+                    if (!step_output.empty()) {
+                        output << IndentForReport(TailForReport(step_output));
+                    }
+                    if (!shell_result.success) {
+                        verification_passed = false;
+                        break;
+                    }
+                }
+            }
+
+            output << "Status: " << (verification_passed ? "passed" : "failed") << "\n";
+            if (verification_passed && repair_applied) {
+                output << "Summary: Red2Green applied the reviewed repair and local CMake/CTest "
+                          "verification passed.\n";
+            } else if (verification_passed) {
+                output << "Summary: The repository passed the generated local verification "
+                          "plan; the remote failure was not reproduced locally.\n";
+            } else {
+                output << "Summary: Red2Green reproduced a local failure or the proposed repair "
+                          "did not pass verification.\n";
+            }
+            if (!pending.collection.warnings.empty()) {
+                output << "Evidence collection warnings:\n";
+                for (const auto& warning : pending.collection.warnings) {
+                    output << "  - " << warning << "\n";
+                }
+            }
+
+            ToolResult result;
+            result.success = true;
+            result.output = output.str();
+            MarkExecution(result, "CiRescueController",
+                          "job_id=" + pending.collection.diagnosis_request.target.job_id,
+                          started_at);
+            return result;
+        }
+    } else if (pending_ci_rescue_.has_value()) {
+        pending_ci_rescue_.reset();
+    }
+
+    const diagnostics::GitLabCiConfig config = diagnostics::ReadGitLabCiConfigFromEnvironment();
+    std::shared_ptr<const HttpClient> http_client = gitlab_http_client_;
+    if (http_client == nullptr) {
+        http_client = std::make_shared<CurlHttpClient>(config.timeout_seconds);
+    }
+    diagnostics::GitLabCiEvidenceCollector collector(config, http_client);
+
+    ToolResult result;
+    const std::string configuration_error = collector.ValidateConfiguration();
+    if (!configuration_error.empty()) {
+        result.error = "GitLab CI rescue configuration error: " + configuration_error;
+        return result;
+    }
+
+    const std::string selector = latest ? "latest failed job" : "job=" + value;
+    auto permission_request = permission_manager_.EvaluateRisk(
+        "gitlab_ci_read", "project=" + config.project_id + ", " + selector);
+    permission_request.action = "gitlab_ci_read";
+    permission_request.reason = latest
+                                    ? "Find the latest failed GitLab job and read its metadata, "
+                                      "pipeline metadata, and trace."
+                                    : "Read GitLab job metadata, pipeline metadata, and trace for "
+                                      "CI rescue planning.";
+    if (!permission_manager_.IsAutoApproved(permission_request) && !permission_approved) {
+        return NeedPermissionResult(permission_request);
+    }
+
+    const auto started_at = std::chrono::steady_clock::now();
+    diagnostics::GitLabFailedJob discovered_job;
+    std::string job_id = value;
+    if (latest) {
+        const auto discovery = collector.FindLatestFailedJob({value, 20});
+        if (!discovery.success) {
+            result.error = "GitLab CI rescue discovery failed: " + discovery.error;
+            MarkExecution(result, "GitLabCiEvidenceCollector", "latest_failed_job", started_at);
+            return result;
+        }
+        discovered_job = discovery.job;
+        job_id = discovery.job.job_id;
+    } else {
+        discovered_job.job_id = job_id;
+    }
+
+    const auto collection = collector.Collect({job_id, kMaxCiEvidenceChars});
+    if (!collection.success) {
+        result.error = "GitLab CI rescue evidence collection failed: " + collection.error;
+        MarkExecution(result, "GitLabCiEvidenceCollector", "job_id=" + job_id, started_at);
+        return result;
+    }
+
+    diagnostics::RuleBasedCiDiagnosisEngine engine;
+    const auto diagnosis = engine.Diagnose(collection.diagnosis_request);
+    const std::filesystem::path project_root = FindCiProjectRoot(shell_working_directory_);
+    diagnostics::CiRescueWorkspace workspace;
+    workspace.gitlab_ci_path = (project_root / ".gitlab-ci.yml").string();
+
+    FileReadTool file_read_tool;
+    const auto cmake_path = (project_root / "CMakeLists.txt").string();
+    const auto cmake_permission = permission_manager_.EvaluateRisk("file_read", cmake_path);
+    if (permission_manager_.IsAutoApproved(cmake_permission)) {
+        const auto cmake_read = file_read_tool.Read(cmake_path);
+        if (cmake_read.success) {
+            workspace.cmake_content = cmake_read.content;
+        }
+    }
+    const auto ci_permission =
+        permission_manager_.EvaluateRisk("file_read", workspace.gitlab_ci_path);
+    if (permission_manager_.IsAutoApproved(ci_permission)) {
+        const auto ci_read = file_read_tool.Read(workspace.gitlab_ci_path);
+        if (ci_read.success) {
+            workspace.gitlab_ci_content = ci_read.content;
+        }
+    }
+
+    diagnostics::CiRescuePlanner planner;
+    const auto plan = planner.CreatePlan(collection.diagnosis_request, diagnosis, workspace);
+    if (plan.steps.empty() && !plan.repair.available) {
+        std::ostringstream output;
+        output << "=== Red2Green CI Rescue ===\n";
+        output << "Job: " << collection.diagnosis_request.target.job_id << "\n";
+        output << diagnostics::FormatCiDiagnosisReport(diagnosis, collection.diagnosis_request);
+        output << "\n" << diagnostics::FormatCiRescuePlan(plan);
+        output << "Status: " << diagnostics::ToString(diagnosis.status) << "\n";
+        output << "Summary: Diagnosis completed, but this failure has no safe local "
+                  "reproduction plan.\n";
+        if (!collection.warnings.empty()) {
+            output << "Evidence collection warnings:\n";
+            for (const auto& warning : collection.warnings) {
+                output << "  - " << warning << "\n";
+            }
+        }
+        result.success = true;
+        result.output = output.str();
+        MarkExecution(result, "CiRescueController", "job_id=" + job_id, started_at);
+        return result;
+    }
+
+    pending_ci_rescue_ = PendingCiRescueExecution{
+        request_key, project_root.string(), discovered_job, collection, diagnosis, plan};
+    permission_request =
+        permission_manager_.EvaluateRisk("ci_rescue_apply", BuildCiRescueTarget(plan, job_id));
+    permission_request.action = "ci_rescue_apply";
+    permission_request.reason = plan.repair.available
+                                    ? "Apply the proposed CI repair and run the displayed local "
+                                      "CMake/CTest verification plan."
+                                    : "Run the displayed local CMake/CTest reproduction and "
+                                      "verification plan.";
+    result = NeedPermissionResult(permission_request);
+    result.proposed_diff = plan.repair.diff;
     return result;
 }
 
@@ -1028,7 +1360,6 @@ ToolResult ToolDispatcher::ExecuteMcpCall(const std::string& tool_name,
 }
 
 ToolResult ToolDispatcher::ExecutePwd() const {
-
     ToolResult result;
     result.success = true;
     result.output = "Current directory: " + shell_working_directory_.string();
@@ -1036,10 +1367,6 @@ ToolResult ToolDispatcher::ExecutePwd() const {
 }
 
 ToolResult ToolDispatcher::ExecuteList(const std::string& path) const {
-
-
-
-
     const auto started_at = std::chrono::steady_clock::now();
 
     ToolResult result;

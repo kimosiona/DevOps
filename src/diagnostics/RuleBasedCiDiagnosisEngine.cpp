@@ -45,8 +45,7 @@ std::vector<std::size_t> MatchingEvidenceIndices(const CiDiagnosisRequest& reque
     return indices;
 }
 
-bool EvidenceContainsAny(const CiDiagnosisRequest& request,
-                         const std::vector<std::size_t>& indices,
+bool EvidenceContainsAny(const CiDiagnosisRequest& request, const std::vector<std::size_t>& indices,
                          const std::vector<std::string>& patterns) {
     return std::any_of(indices.begin(), indices.end(), [&](std::size_t index) {
         return index < request.evidence.size() &&
@@ -174,8 +173,8 @@ std::vector<DiagnosisRule> BuildRules() {
             "The job selected a compiler, SDK, or linker that is unavailable or incompatible on "
             "this runner platform.",
             {"xcrun: error", "invalid active developer path", "sdk 'macosx' cannot be located",
-             "cl.exe is not recognized", "error msb8020",
-             "unknown argument: '-fuse-ld=gold'", "library not found for -lstdc++"},
+             "cl.exe is not recognized", "error msb8020", "unknown argument: '-fuse-ld=gold'",
+             "library not found for -lstdc++"},
             {"Inspect the runner OS, compiler version, SDK, and CMake generator used by the "
              "failing job.",
              "Keep platform-specific compiler and linker flags behind CMake platform checks.",
@@ -206,6 +205,19 @@ std::vector<DiagnosisRule> BuildRules() {
             {"Read the first CMake error in the log; later messages are often consequences.",
              "Verify CMakeLists.txt syntax, source paths, generator, and required packages.",
              "Reproduce with `cmake -S . -B build` in a clean build directory."},
+            false,
+        },
+        {
+            "cmake_build_target_missing",
+            FindingSeverity::Error,
+            "CMake build target does not exist",
+            "The CI build command references a target that is not declared by the configured "
+            "CMake project.",
+            {"no rule to make target", "unknown target"},
+            {"Compare the target in .gitlab-ci.yml with add_executable, add_library, and "
+             "add_custom_target declarations.",
+             "Correct the target name, then configure and build in a local verification "
+             "directory."},
             false,
         },
         {
@@ -247,13 +259,13 @@ CiRunStatus InferStatus(const CiDiagnosisRequest& request) {
         has_nonzero_exit = has_nonzero_exit || evidence.exit_code > 0;
     }
 
-    if (ContainsAny(combined, {"job canceled", "job cancelled", "pipeline canceled",
-                               "pipeline cancelled"})) {
+    if (ContainsAny(combined,
+                    {"job canceled", "job cancelled", "pipeline canceled", "pipeline cancelled"})) {
         return CiRunStatus::Canceled;
     }
-    if (has_nonzero_exit || ContainsAny(combined, {"error: job failed", "job failed",
-                                                   "the following tests failed",
-                                                   "configuring incomplete, errors occurred"})) {
+    if (has_nonzero_exit ||
+        ContainsAny(combined, {"error: job failed", "job failed", "the following tests failed",
+                               "configuring incomplete, errors occurred"})) {
         return CiRunStatus::Failed;
     }
     if (ContainsAny(combined, {"this job is stuck because", "no runners online",
@@ -307,8 +319,7 @@ std::string RuleBasedCiDiagnosisEngine::Name() const {
     return "rule-based";
 }
 
-CiDiagnosisReport RuleBasedCiDiagnosisEngine::Diagnose(
-    const CiDiagnosisRequest& request) const {
+CiDiagnosisReport RuleBasedCiDiagnosisEngine::Diagnose(const CiDiagnosisRequest& request) const {
     CiDiagnosisReport report;
     report.status = InferStatus(request);
 
@@ -388,10 +399,10 @@ CiDiagnosisReport RuleBasedCiDiagnosisEngine::Diagnose(
     const bool has_truncated_evidence =
         std::any_of(request.evidence.begin(), request.evidence.end(),
                     [](const CiEvidence& evidence) { return evidence.truncated; });
-    report.complete = !request.evidence.empty() && !has_truncated_evidence &&
-                      (report.status == CiRunStatus::Passed ||
-                       report.status == CiRunStatus::Failed ||
-                       report.status == CiRunStatus::Canceled);
+    report.complete =
+        !request.evidence.empty() && !has_truncated_evidence &&
+        (report.status == CiRunStatus::Passed || report.status == CiRunStatus::Failed ||
+         report.status == CiRunStatus::Canceled);
     report.summary = BuildSummary(report);
     return report;
 }
