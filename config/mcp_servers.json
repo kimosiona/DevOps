@@ -1,4 +1,18 @@
 {
+  "_configuration_notes": {
+    "purpose": "MCP server definitions. Only entries in the servers array are loaded; fields beginning with an underscore are documentation.",
+    "transports": {
+      "mock": "Built-in local demonstration server; no external process or network request is used.",
+      "stdio": "Starts the command field as a local MCP server and communicates through standard input/output.",
+      "streamable-http": "Connects to a remote standard Streamable HTTP MCP endpoint. The client discovers tools and reuses any MCP-Session-Id returned by the server."
+    },
+    "remote_setup": [
+      "Copy the remote-example entry, give it a unique name, set endpoint to the service MCP URL, and change enabled to true.",
+      "If the service uses an API key, replace <API_KEY> in headers.Authorization. Do not commit a real key to Git.",
+      "Restart devops_app after changing this file, then run mcp tools to discover available tools."
+    ],
+    "limitations": "Custom HTTP headers are supported. OAuth dynamic registration and legacy standalone SSE transport are not implemented."
+  },
   "servers": [
     {
       "name": "demo",
@@ -18,11 +32,13 @@
     },
     {
       "name": "remote-example",
-      "description": "Template for a remote Streamable HTTP MCP server.",
+      "description": "Disabled generic Streamable HTTP MCP template. Replace endpoint and API key before enabling.",
       "transport": "streamable-http",
       "endpoint": "https://example.invalid/mcp",
       "command": "",
-      "headers": {},
+      "headers": {
+        "Authorization": "Bearer <API_KEY>"
+      },
       "enabled": false
     }
   ]

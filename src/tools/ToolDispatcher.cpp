@@ -457,6 +457,10 @@ ToolDispatcher::ToolDispatcher(std::shared_ptr<const HttpClient> gitlab_http_cli
     }
 }
 
+std::vector<mcp::McpTool> ToolDispatcher::ListMcpTools() const {
+    return mcp_client_.ListTools();
+}
+
 ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_approved) {
     std::string path;
     const std::string trimmed_input = Trim(input);

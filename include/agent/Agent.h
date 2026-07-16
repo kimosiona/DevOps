@@ -27,6 +27,7 @@ class Agent {
     struct PendingLlmExecution {
         llm::LlmRequest request;
         std::vector<llm::LlmToolCall> tool_calls;
+        std::map<std::string, std::string> mcp_tool_names;
         std::size_t next_tool_call_index = 0;
         std::size_t web_search_attempts = 0;
         std::size_t closed_web_search_calls = 0;
