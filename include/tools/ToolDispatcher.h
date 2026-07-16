@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "diagnostics/CiRescue.h"
 #include "diagnostics/GitLabCiEvidenceCollector.h"
@@ -21,6 +22,7 @@ class ToolDispatcher {
     ToolResult Execute(const std::string& input, bool permission_approved = false);
     ToolResult ExecuteEdit(const std::string& path, const std::string& old_text,
                            const std::string& new_text, bool permission_approved = false) const;
+    std::vector<mcp::McpTool> ListMcpTools() const;
 
    private:
     ToolResult ExecuteRead(const std::string& path, bool permission_approved = false) const;

@@ -20,6 +20,7 @@ struct McpClient::SessionState {
     int next_request_id = 1;
 
     std::string negotiated_protocol_version;
+    std::string http_session_id;
     std::string pending_stdout;
     std::string pending_stderr;
     std::string runtime_error;

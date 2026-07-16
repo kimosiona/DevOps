@@ -159,6 +159,8 @@ void CloseSessionHandles(McpClient::SessionState& session) {
     session.initialized = false;
     session.tools_loaded = false;
     session.cached_tools.clear();
+    session.negotiated_protocol_version.clear();
+    session.http_session_id.clear();
     session.pending_stdout.clear();
     session.pending_stderr.clear();
 }

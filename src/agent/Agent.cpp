@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -240,10 +241,38 @@ bool IsDirectCommand(const std::string& input) {
     return false;
 }
 
-std::vector<devops::llm::LlmToolDefinition> BuildLlmToolDefinitions() {
+std::string SanitizeLlmToolName(const std::string& value) {
+    std::string sanitized;
+    sanitized.reserve(value.size());
+    for (const unsigned char character : value) {
+        sanitized.push_back(std::isalnum(character) ? static_cast<char>(character) : '_');
+    }
+    return sanitized;
+}
+
+bool IsLlmObjectSchema(const std::string& schema_text) {
+    if (schema_text.empty()) {
+        return true;
+    }
+
+    try {
+        const nlohmann::json schema = nlohmann::json::parse(schema_text);
+        if (!schema.is_object()) {
+            return false;
+        }
+        const auto type = schema.find("type");
+        return type == schema.end() || (type->is_string() && type->get<std::string>() == "object");
+    } catch (const nlohmann::json::exception&) {
+        return false;
+    }
+}
+
+std::vector<devops::llm::LlmToolDefinition> BuildLlmToolDefinitions(
+    const std::vector<devops::mcp::McpTool>& mcp_tools,
+    std::map<std::string, std::string>& mcp_tool_names) {
     using devops::llm::LlmToolDefinition;
 
-    return {
+    std::vector<LlmToolDefinition> definitions = {
         {"read_file", "Read a UTF-8 text file from the current project.",
          R"json({"type":"object","properties":{"path":{"type":"string","description":"Path to read"}},"required":["path"],"additionalProperties":false})json"},
         {"write_file", "Create or replace a text file. This may require user confirmation.",
@@ -259,11 +288,44 @@ std::vector<devops::llm::LlmToolDefinition> BuildLlmToolDefinitions() {
         {"web_search", "Search the web for relevant documentation and sources.",
          R"json({"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false})json"},
     };
+
+    mcp_tool_names.clear();
+    for (const auto& tool : mcp_tools) {
+        if (tool.server_name.empty() || tool.name.empty()) {
+            continue;
+        }
+        if (!IsLlmObjectSchema(tool.input_schema)) {
+            continue;
+        }
+
+        const std::string qualified_name = tool.server_name + "." + tool.name;
+        std::string function_name =
+            "mcp__" + SanitizeLlmToolName(tool.server_name) + "__" +
+            SanitizeLlmToolName(tool.name);
+        if (function_name.size() > 64) {
+            function_name.resize(64);
+        }
+        const std::string base_name = function_name;
+        for (std::size_t suffix = 2; mcp_tool_names.count(function_name) != 0; ++suffix) {
+            const std::string suffix_text = "_" + std::to_string(suffix);
+            function_name = base_name.substr(0, 64 - suffix_text.size()) + suffix_text;
+        }
+
+        mcp_tool_names.emplace(function_name, qualified_name);
+        definitions.push_back(
+            {function_name,
+             "Call MCP tool " + qualified_name +
+                 ". The user must approve this external tool call before it runs. " +
+                 tool.description,
+             tool.input_schema.empty() ? R"json({"type":"object"})json" : tool.input_schema});
+    }
+    return definitions;
 }
 
 devops::llm::LlmRequest BuildLlmRequest(
     const std::vector<devops::context::ContextMessage>& context_messages,
-    const devops::agent::Task& task) {
+    const devops::agent::Task& task, const std::vector<devops::mcp::McpTool>& mcp_tools,
+    std::map<std::string, std::string>& mcp_tool_names) {
     devops::llm::LlmRequest request;
     request.messages.push_back({devops::llm::LlmRole::System, kCodingAgentSystemPrompt, "", ""});
     if (HasMutationIntent(task.input)) {
@@ -285,7 +347,7 @@ devops::llm::LlmRequest BuildLlmRequest(
         request.messages.push_back({devops::llm::LlmRole::User, task.input, "", ""});
     }
 
-    request.tools = BuildLlmToolDefinitions();
+    request.tools = BuildLlmToolDefinitions(mcp_tools, mcp_tool_names);
     return request;
 }
 
@@ -313,7 +375,8 @@ bool ReadRequiredString(const nlohmann::json& arguments, const char* field, std:
     return true;
 }
 
-LlmToolCommand BuildLlmToolCommand(const devops::llm::LlmToolCall& call) {
+LlmToolCommand BuildLlmToolCommand(const devops::llm::LlmToolCall& call,
+                                   const std::map<std::string, std::string>& mcp_tool_names) {
     LlmToolCommand result;
     nlohmann::json arguments;
 
@@ -326,6 +389,18 @@ LlmToolCommand BuildLlmToolCommand(const devops::llm::LlmToolCall& call) {
 
     if (!arguments.is_object()) {
         result.error = "Tool arguments must be a JSON object.";
+        return result;
+    }
+
+    const auto mcp_tool = mcp_tool_names.find(call.name);
+    if (mcp_tool != mcp_tool_names.end()) {
+        try {
+            result.success = true;
+            result.command = "mcp call " + mcp_tool->second + " " + arguments.dump();
+            result.target = mcp_tool->second;
+        } catch (const nlohmann::json::exception& exception) {
+            result.error = std::string("Invalid MCP tool arguments: ") + exception.what();
+        }
         return result;
     }
 
@@ -523,6 +598,7 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
 
     llm::LlmRequest request;
     std::vector<llm::LlmToolCall> tool_calls;
+    std::map<std::string, std::string> mcp_tool_names;
     std::size_t next_tool_call_index = 0;
     std::size_t web_search_attempts = 0;
     std::size_t closed_web_search_calls = 0;
@@ -548,6 +624,7 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
 
         request = pending->second.request;
         tool_calls = pending->second.tool_calls;
+        mcp_tool_names = pending->second.mcp_tool_names;
         next_tool_call_index = pending->second.next_tool_call_index;
         web_search_attempts = pending->second.web_search_attempts;
         closed_web_search_calls = pending->second.closed_web_search_calls;
@@ -557,7 +634,8 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
         approve_pending_tool = true;
         pending_llm_executions_.erase(pending);
     } else {
-        request = BuildLlmRequest(context_.GetMessages(), task);
+        request = BuildLlmRequest(context_.GetMessages(), task, tool_dispatcher_.ListMcpTools(),
+                                  mcp_tool_names);
     }
 
     while (true) {
@@ -580,7 +658,7 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
                 continue;
             }
 
-            const auto command = BuildLlmToolCommand(call);
+            const auto command = BuildLlmToolCommand(call, mcp_tool_names);
 
             if (!command.success) {
                 request.messages.push_back({llm::LlmRole::Tool,
@@ -595,6 +673,7 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
             if (RequiresExplicitAiApproval(call.name) && !approve_pending_tool) {
                 pending_llm_executions_[task.id] = {request,
                                                     tool_calls,
+                                                    mcp_tool_names,
                                                     next_tool_call_index,
                                                     web_search_attempts,
                                                     closed_web_search_calls,
@@ -614,6 +693,7 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
             if (tool_result.need_permission) {
                 pending_llm_executions_[task.id] = {request,
                                                     tool_calls,
+                                                    mcp_tool_names,
                                                     next_tool_call_index,
                                                     web_search_attempts,
                                                     closed_web_search_calls,
