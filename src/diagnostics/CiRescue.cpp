@@ -20,8 +20,9 @@ std::string CombinedEvidence(const CiDiagnosisRequest& request) {
 
 std::string FindUnknownTarget(const std::string& evidence) {
     const std::vector<std::regex> patterns = {
-        std::regex(R"(unknown target\s+['\"]?([A-Za-z0-9_.:+-]+))", std::regex_constants::icase),
-        std::regex(R"(no rule to make target\s+['\"]([^'\"]+)['\"])", std::regex_constants::icase),
+        std::regex(R"(unknown target\s+[`'\"]?([A-Za-z0-9_.:+-]+))", std::regex_constants::icase),
+        std::regex(R"(no rule to make target\s+[`'\"]([^`'\"]+)[`'\"])",
+                   std::regex_constants::icase),
     };
 
     std::smatch match;

@@ -523,6 +523,24 @@ int main(int argc, char* argv[]) {
                 .find("ctest --test-dir build-ci-rescue --output-on-failure") != std::string::npos,
         "formatted CI rescue plans should expose every command before approval");
 
+    devops::diagnostics::CiDiagnosisRequest make_target_failure_request;
+    make_target_failure_request.observed_status = devops::diagnostics::CiRunStatus::Failed;
+    make_target_failure_request.evidence.push_back(
+        {"gitlab_job_trace",
+         "make: *** No rule to make target `devops_test'.  Stop.\n"
+         "ERROR: Job failed: exit status 2",
+         "", 1, false});
+    const auto make_target_diagnosis = diagnosis_engine.Diagnose(make_target_failure_request);
+    devops::diagnostics::CiRescueWorkspace make_rescue_workspace;
+    make_rescue_workspace.gitlab_ci_content =
+        "test_project:\n  script:\n    - cmake --build build-test --target devops_test\n";
+    make_rescue_workspace.cmake_content = "add_executable(devops_tests tests/CoreTests.cpp)\n";
+    const auto make_rescue_plan = rescue_planner.CreatePlan(
+        make_target_failure_request, make_target_diagnosis, make_rescue_workspace);
+    Check(make_rescue_plan.repair.available && make_rescue_plan.repair.old_text == "devops_test" &&
+              make_rescue_plan.repair.new_text == "devops_tests",
+          "CI rescue should parse GNU Make's backtick/apostrophe target quoting");
+
     auto ambiguous_rescue_workspace = rescue_workspace;
     ambiguous_rescue_workspace.cmake_content =
         "add_custom_target(devops_app)\nadd_custom_target(devops_at)\n";
