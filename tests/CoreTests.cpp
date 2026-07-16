@@ -1858,12 +1858,7 @@ int main(int argc, char* argv[]) {
     chinese_change_llm->responses = {chinese_change_claim, chinese_change_claim};
 
     devops::agent::Agent chinese_change_agent(chinese_change_llm);
-<<<<<<< HEAD
-    auto chinese_change_task =
-        chinese_change_agent.CreateTask("把后序遍历改成中序遍历呢");
-=======
     auto chinese_change_task = chinese_change_agent.CreateTask("把后序遍历改成中序遍历呢");
->>>>>>> 36980b62681c4c3623ce44b24a9a336ed573b033
     chinese_change_task = chinese_change_agent.RunTask(chinese_change_task);
     Check(chinese_change_task.status == TaskStatus::Failed,
           "Chinese change requests should require a successful mutation tool call");
@@ -1921,11 +1916,7 @@ int main(int argc, char* argv[]) {
     crlf_edit_task = crlf_edit_agent.RunTask(crlf_edit_task, true);
     Check(crlf_edit_task.status == TaskStatus::Done,
           "AI edits should match LF tool arguments against CRLF files");
-<<<<<<< HEAD
-    Check(ReadTextFile("ai-edit-crlf.txt") == "updated line\nnext line\n",
-=======
     Check(ReadBinaryFile("ai-edit-crlf.txt") == "updated line\r\nnext line\r\n",
->>>>>>> 36980b62681c4c3623ce44b24a9a336ed573b033
           "AI CRLF edits should preserve the replacement text");
     fs::remove("ai-edit-crlf.txt", error_code);
 
