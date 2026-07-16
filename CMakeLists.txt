@@ -82,5 +82,6 @@ if(BUILD_TESTING)
     add_test(NAME devops_core_tests COMMAND devops_tests)
     set_tests_properties(devops_core_tests PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-workdir"
+        TIMEOUT 120
     )
 endif()

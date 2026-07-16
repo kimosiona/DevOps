@@ -2,8 +2,8 @@
 
 #include <curl/curl.h>
 
-#include <cstddef>
 #include <cctype>
+#include <cstddef>
 #include <limits>
 #include <mutex>
 #include <string>

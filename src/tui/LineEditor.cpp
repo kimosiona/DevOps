@@ -108,8 +108,7 @@ InputEvent ReadInputEvent() {
             return {InputKind::Ignore, {}};
         }
         if (key_event.wVirtualKeyCode == VK_RETURN) {
-            return {control_pressed || character == L'\n' ? InputKind::Newline
-                                                           : InputKind::Submit,
+            return {control_pressed || character == L'\n' ? InputKind::Newline : InputKind::Submit,
                     {}};
         }
         if ((HasRecordedControl(key_event) && key_event.wVirtualKeyCode == 'J') ||

@@ -178,8 +178,8 @@ bool ContextManager::Load() {
 
         const bool trimmed = TrimToLimits();
         if (trimmed && !Save()) {
-            last_error_ = "Context load failed: unable to persist trimmed context to " +
-                          context_path_ + ".";
+            last_error_ =
+                "Context load failed: unable to persist trimmed context to " + context_path_ + ".";
             return false;
         }
         return true;
@@ -260,8 +260,8 @@ std::string ContextManager::FormatMessages() const {
     std::ostringstream output;
     output << "=== Context (" << messages_.size() << " messages) ===\n";
     for (const auto& message : messages_) {
-        output << "  " << (message.role == "user" ? "User" : "Agent") << ": "
-               << message.content << '\n';
+        output << "  " << (message.role == "user" ? "User" : "Agent") << ": " << message.content
+               << '\n';
     }
     return output.str();
 }
@@ -328,12 +328,11 @@ bool ContextManager::TrimToLimits() {
            (task_order.size() > max_tasks || total_bytes > limits_.max_content_bytes)) {
         const std::string oldest_task = task_order.front();
         total_bytes -= task_bytes[oldest_task];
-        messages_.erase(
-            std::remove_if(messages_.begin(), messages_.end(),
-                           [&oldest_task](const ContextMessage& message) {
-                               return ContextTaskKey(message) == oldest_task;
-                           }),
-            messages_.end());
+        messages_.erase(std::remove_if(messages_.begin(), messages_.end(),
+                                       [&oldest_task](const ContextMessage& message) {
+                                           return ContextTaskKey(message) == oldest_task;
+                                       }),
+                        messages_.end());
         task_order.erase(task_order.begin());
         trimmed = true;
     }

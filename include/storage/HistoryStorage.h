@@ -2,12 +2,13 @@
 
 #include <string>
 #include <vector>
+
 #include "agent/Task.h"
 
 namespace devops::storage {
 
 class Storage {
-public:
+   public:
     Storage();
 
     // 保存任务到历史记录
@@ -22,13 +23,10 @@ public:
     // 清空历史
     bool ClearHistory();
 
-
     // 获取历史文件路径
     std::string GetHistoryPath() const;
 
-
-
-private:
+   private:
     std::string history_path_;
 
     // 确保 data 目录存在

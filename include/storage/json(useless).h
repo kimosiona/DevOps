@@ -5,25 +5,17 @@
 
 #pragma once
 
-#include <string>
-#include <vector>
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace nlohmann {
 
 class json {
-public:
-    enum class value_t {
-        null,
-        object,
-        array,
-        string,
-        boolean,
-        number_integer,
-        number_float
-    };
+   public:
+    enum class value_t { null, object, array, string, boolean, number_integer, number_float };
 
     // ============ 构造函数 ============
     json() : type_(value_t::null) {}
@@ -33,7 +25,7 @@ public:
     json(double v) : type_(value_t::number_float), float_value_(v) {}
     json(bool v) : type_(value_t::boolean), bool_value_(v) {}
 
-    template<typename T>
+    template <typename T>
     json(const std::vector<T>& v) : type_(value_t::array) {
         for (const auto& item : v) {
             array_value_.push_back(json(item));
@@ -54,13 +46,27 @@ public:
     }
 
     // ============ 类型判断 ============
-    value_t type() const { return type_; }
-    bool is_null() const { return type_ == value_t::null; }
-    bool is_object() const { return type_ == value_t::object; }
-    bool is_array() const { return type_ == value_t::array; }
-    bool is_string() const { return type_ == value_t::string; }
-    bool is_number() const { return type_ == value_t::number_integer || type_ == value_t::number_float; }
-    bool is_boolean() const { return type_ == value_t::boolean; }
+    value_t type() const {
+        return type_;
+    }
+    bool is_null() const {
+        return type_ == value_t::null;
+    }
+    bool is_object() const {
+        return type_ == value_t::object;
+    }
+    bool is_array() const {
+        return type_ == value_t::array;
+    }
+    bool is_string() const {
+        return type_ == value_t::string;
+    }
+    bool is_number() const {
+        return type_ == value_t::number_integer || type_ == value_t::number_float;
+    }
+    bool is_boolean() const {
+        return type_ == value_t::boolean;
+    }
 
     // ============ 值获取 ============
     std::string get_string() const {
@@ -107,7 +113,7 @@ public:
         return object_value_.find(key) != object_value_.end();
     }
 
-    template<typename T>
+    template <typename T>
     T value(const std::string& key, const T& default_value) const {
         if (!contains(key)) return default_value;
         try {
@@ -170,7 +176,7 @@ public:
         return result;
     }
 
-private:
+   private:
     value_t type_ = value_t::null;
     std::string string_value_;
     int int_value_ = 0;
@@ -211,7 +217,8 @@ private:
                     array_value_[i].serialize(ss, indent, current_indent + 2);
                 }
                 if (indent >= 0) ss << '\n';
-                if (indent >= 0) for (int i = 0; i < current_indent; ++i) ss << ' ';
+                if (indent >= 0)
+                    for (int i = 0; i < current_indent; ++i) ss << ' ';
                 ss << ']';
                 break;
             }
@@ -224,13 +231,15 @@ private:
                         if (indent >= 0) ss << '\n';
                     }
                     first = false;
-                    if (indent >= 0) for (int i = 0; i < current_indent + 2; ++i) ss << ' ';
+                    if (indent >= 0)
+                        for (int i = 0; i < current_indent + 2; ++i) ss << ' ';
                     ss << '"' << escape_string(pair.first) << "\":";
                     if (indent >= 0) ss << ' ';
                     pair.second.serialize(ss, indent, current_indent + 2);
                 }
                 if (indent >= 0) ss << '\n';
-                if (indent >= 0) for (int i = 0; i < current_indent; ++i) ss << ' ';
+                if (indent >= 0)
+                    for (int i = 0; i < current_indent; ++i) ss << ' ';
                 ss << '}';
                 break;
             }
@@ -241,11 +250,21 @@ private:
         std::ostringstream ss;
         for (char c : s) {
             switch (c) {
-                case '"': ss << "\\\""; break;
-                case '\\': ss << "\\\\"; break;
-                case '\n': ss << "\\n"; break;
-                case '\r': ss << "\\r"; break;
-                case '\t': ss << "\\t"; break;
+                case '"':
+                    ss << "\\\"";
+                    break;
+                case '\\':
+                    ss << "\\\\";
+                    break;
+                case '\n':
+                    ss << "\\n";
+                    break;
+                case '\r':
+                    ss << "\\r";
+                    break;
+                case '\t':
+                    ss << "\\t";
+                    break;
                 default:
                     if (c < 32) {
                         ss << "\\u" << std::hex << (int)c;
@@ -263,14 +282,14 @@ private:
         char c = str[pos];
 
         if (c == 'n') {
-            pos += 4; // null
+            pos += 4;  // null
             result.type_ = value_t::null;
         } else if (c == 't') {
-            pos += 4; // true
+            pos += 4;  // true
             result.type_ = value_t::boolean;
             result.bool_value_ = true;
         } else if (c == 'f') {
-            pos += 5; // false
+            pos += 5;  // false
             result.type_ = value_t::boolean;
             result.bool_value_ = false;
         } else if (c == '"') {
@@ -329,7 +348,8 @@ private:
     }
 
     static void skip_whitespace(const std::string& str, size_t& pos) {
-        while (pos < str.size() && (str[pos] == ' ' || str[pos] == '\n' || str[pos] == '\r' || str[pos] == '\t')) {
+        while (pos < str.size() &&
+               (str[pos] == ' ' || str[pos] == '\n' || str[pos] == '\r' || str[pos] == '\t')) {
             pos++;
         }
     }
@@ -345,12 +365,24 @@ private:
                 if (pos >= str.size()) break;
                 char esc = str[pos++];
                 switch (esc) {
-                    case '"': ss << '"'; break;
-                    case '\\': ss << '\\'; break;
-                    case 'n': ss << '\n'; break;
-                    case 'r': ss << '\r'; break;
-                    case 't': ss << '\t'; break;
-                    default: ss << esc; break;
+                    case '"':
+                        ss << '"';
+                        break;
+                    case '\\':
+                        ss << '\\';
+                        break;
+                    case 'n':
+                        ss << '\n';
+                        break;
+                    case 'r':
+                        ss << '\r';
+                        break;
+                    case 't':
+                        ss << '\t';
+                        break;
+                    default:
+                        ss << esc;
+                        break;
                 }
             } else {
                 ss << c;
@@ -380,4 +412,4 @@ private:
     }
 };
 
-} // namespace nlohmann
+}  // namespace nlohmann

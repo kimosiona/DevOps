@@ -4,6 +4,7 @@
 #include <cctype>
 #include <map>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -12,7 +13,6 @@
 
 #include "agent/Task.h"
 #include "llm/DeepSeekClient.h"
-#include <nlohmann/json.hpp>
 #include "permission/RiskLevel.h"
 #include "storage/HistoryStorage.h"
 #include "tools/HttpClient.h"
@@ -150,12 +150,12 @@ bool ContainsAny(const std::string& text, const std::vector<std::string>& values
 bool HasMutationIntent(const std::string& input) {
     const std::string trimmed = Trim(input);
     static const std::vector<std::string> chinese_verbs = {
-        "创建", "新建", "写入", "覆盖", "覆写", "修改", "编辑", "改成", "改为", "替换成",
-        "替换为", "删除", "移除", "重命名",
+        "创建", "新建", "写入",   "覆盖",   "覆写", "修改", "编辑",
+        "改成", "改为", "替换成", "替换为", "删除", "移除", "重命名",
     };
     static const std::vector<std::string> english_verbs = {
-        "create ", "write ", "overwrite ", "modify ", "edit ", "delete ", "remove ",
-        "rename ", "replace ",
+        "create ", "write ",  "overwrite ", "modify ",  "edit ",
+        "delete ", "remove ", "rename ",    "replace ",
     };
 
     if (StartsWithAny(trimmed, chinese_verbs)) {
@@ -177,8 +177,7 @@ bool HasMutationIntent(const std::string& input) {
 bool HasFileContentMutationIntent(const std::string& input) {
     const std::string trimmed = Trim(input);
     static const std::vector<std::string> chinese_verbs = {
-        "创建", "新建", "写入", "覆盖", "覆写", "修改", "编辑", "改成", "改为", "替换成",
-        "替换为",
+        "创建", "新建", "写入", "覆盖", "覆写", "修改", "编辑", "改成", "改为", "替换成", "替换为",
     };
     static const std::vector<std::string> english_verbs = {
         "create ", "write ", "overwrite ", "modify ", "edit ", "replace ",
@@ -213,7 +212,7 @@ bool IndicatesNoFileContentChange(const std::string& response) {
     const std::string normalized = ToLowerAscii(response);
     static const std::vector<std::string> no_change_phrases = {
         "no change", "no changes", "no update", "already has", "already contains",
-        "无需修改", "不用修改", "无需更改", "没有改动", "已经是",
+        "无需修改",  "不用修改",   "无需更改",  "没有改动",    "已经是",
     };
     return ContainsAny(normalized, no_change_phrases);
 }
@@ -229,9 +228,9 @@ bool IsDirectCommand(const std::string& input) {
     }
 
     static const std::vector<std::string> prefixes = {
-        "read ", "write ", "edit ", "shell ", "run ", "history ", "diff ", "list ",
-        "ls ", "skill ", "replay ", "rerun ", "web search ", "mcp ", "ci diagnose ",
-        "ci rescue ",
+        "read ",       "write ", "edit ",        "shell ",     "run ",    "history ",
+        "diff ",       "list ",  "ls ",          "skill ",     "replay ", "rerun ",
+        "web search ", "mcp ",   "ci diagnose ", "ci rescue ",
     };
     for (const auto& prefix : prefixes) {
         if (trimmed.rfind(prefix, 0) == 0) {
@@ -267,6 +266,14 @@ bool IsLlmObjectSchema(const std::string& schema_text) {
     }
 }
 
+std::string McpToolNameWithoutServer(const devops::mcp::McpTool& tool) {
+    const std::string server_prefix = tool.server_name + ".";
+    if (tool.name.rfind(server_prefix, 0) == 0) {
+        return tool.name.substr(server_prefix.size());
+    }
+    return tool.name;
+}
+
 std::vector<devops::llm::LlmToolDefinition> BuildLlmToolDefinitions(
     const std::vector<devops::mcp::McpTool>& mcp_tools,
     std::map<std::string, std::string>& mcp_tool_names) {
@@ -279,7 +286,9 @@ std::vector<devops::llm::LlmToolDefinition> BuildLlmToolDefinitions(
          R"json({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false})json"},
         {"edit_file", "Replace exact text in an existing file. This may require user confirmation.",
          R"json({"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"],"additionalProperties":false})json"},
-        {"shell_command", "Run a shell command in the current session directory. Dangerous commands require user confirmation.",
+        {"shell_command",
+         "Run a shell command in the current session directory. Dangerous commands require user "
+         "confirmation.",
          R"json({"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false})json"},
         {"list_files", "List files in a project directory.",
          R"json({"type":"object","properties":{"path":{"type":"string","description":"Optional directory path"}},"additionalProperties":false})json"},
@@ -298,10 +307,10 @@ std::vector<devops::llm::LlmToolDefinition> BuildLlmToolDefinitions(
             continue;
         }
 
-        const std::string qualified_name = tool.server_name + "." + tool.name;
+        const std::string tool_name = McpToolNameWithoutServer(tool);
+        const std::string qualified_name = tool.server_name + "." + tool_name;
         std::string function_name =
-            "mcp__" + SanitizeLlmToolName(tool.server_name) + "__" +
-            SanitizeLlmToolName(tool.name);
+            "mcp__" + SanitizeLlmToolName(tool.server_name) + "__" + SanitizeLlmToolName(tool_name);
         if (function_name.size() > 64) {
             function_name.resize(64);
         }
@@ -329,18 +338,17 @@ devops::llm::LlmRequest BuildLlmRequest(
     devops::llm::LlmRequest request;
     request.messages.push_back({devops::llm::LlmRole::System, kCodingAgentSystemPrompt, "", ""});
     if (HasMutationIntent(task.input)) {
-        request.messages.push_back(
-            {devops::llm::LlmRole::System, kMutationToolConstraint, "", ""});
+        request.messages.push_back({devops::llm::LlmRole::System, kMutationToolConstraint, "", ""});
     }
 
     bool contains_current_task_input = false;
     for (const auto& context_message : context_messages) {
         const auto role = context_message.role == "user" ? devops::llm::LlmRole::User
-                                                           : devops::llm::LlmRole::Assistant;
+                                                         : devops::llm::LlmRole::Assistant;
         request.messages.push_back({role, context_message.content, "", ""});
-        contains_current_task_input = contains_current_task_input ||
-                                      (context_message.task_id == task.id &&
-                                       context_message.role == "user");
+        contains_current_task_input =
+            contains_current_task_input ||
+            (context_message.task_id == task.id && context_message.role == "user");
     }
 
     if (!contains_current_task_input) {
@@ -470,8 +478,8 @@ bool RequiresExplicitAiApproval(const std::string& tool_name) {
     return tool_name == "write_file" || tool_name == "edit_file";
 }
 
-devops::tools::ToolResult BuildAiPermissionResult(
-    const devops::llm::LlmToolCall& call, const LlmToolCommand& command) {
+devops::tools::ToolResult BuildAiPermissionResult(const devops::llm::LlmToolCall& call,
+                                                  const LlmToolCommand& command) {
     devops::tools::ToolResult result;
     result.need_permission = true;
     result.permission_request.action = "ai_" + call.name;
@@ -493,8 +501,7 @@ std::string FormatToolResult(const devops::tools::ToolResult& result) {
             return result.output;
         }
 
-        const std::string marker =
-            "\n\n[Tool output truncated before sending it to the AI model.]";
+        const std::string marker = "\n\n[Tool output truncated before sending it to the AI model.]";
         return result.output.substr(0, kMaxLlmToolResultChars - marker.size()) + marker;
     }
     return "Tool failed: " + result.error;
@@ -505,12 +512,11 @@ bool HasUsableWebSearchResults(const devops::tools::ToolResult& result) {
 }
 
 void RemoveLlmTool(devops::llm::LlmRequest& request, const std::string& tool_name) {
-    request.tools.erase(
-        std::remove_if(request.tools.begin(), request.tools.end(),
-                       [&tool_name](const devops::llm::LlmToolDefinition& tool) {
-                           return tool.name == tool_name;
-                       }),
-        request.tools.end());
+    request.tools.erase(std::remove_if(request.tools.begin(), request.tools.end(),
+                                       [&tool_name](const devops::llm::LlmToolDefinition& tool) {
+                                           return tool.name == tool_name;
+                                       }),
+                        request.tools.end());
 }
 
 std::string BuildWebSearchFallback(bool has_results, const std::string& latest_output) {
@@ -643,8 +649,8 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
             const auto& call = tool_calls[next_tool_call_index];
 
             if (call.name == "web_search" && web_search_closed) {
-                request.messages.push_back({llm::LlmRole::Tool, kClosedWebSearchInstruction,
-                                            call.name, call.id});
+                request.messages.push_back(
+                    {llm::LlmRole::Tool, kClosedWebSearchInstruction, call.name, call.id});
                 task.steps.push_back("AI tool skipped: web_search (search already closed)");
                 ++closed_web_search_calls;
                 ++next_tool_call_index;
@@ -662,8 +668,8 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
 
             if (!command.success) {
                 request.messages.push_back({llm::LlmRole::Tool,
-                                            "Tool request rejected: " + command.error,
-                                            call.name, call.id});
+                                            "Tool request rejected: " + command.error, call.name,
+                                            call.id});
                 task.steps.push_back("AI tool rejected: " + call.name + " (" + command.error + ")");
                 ++next_tool_call_index;
                 approve_pending_tool = false;
@@ -683,12 +689,11 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
                 return BuildAiPermissionResult(call, command);
             }
 
-            const auto tool_result = call.name == "edit_file"
-                                         ? tool_dispatcher_.ExecuteEdit(
-                                               command.target, command.old_text, command.new_text,
-                                               approve_pending_tool)
-                                         : tool_dispatcher_.Execute(command.command,
-                                                                    approve_pending_tool);
+            const auto tool_result =
+                call.name == "edit_file"
+                    ? tool_dispatcher_.ExecuteEdit(command.target, command.old_text,
+                                                   command.new_text, approve_pending_tool)
+                    : tool_dispatcher_.Execute(command.command, approve_pending_tool);
             approve_pending_tool = false;
             if (tool_result.need_permission) {
                 pending_llm_executions_[task.id] = {request,
@@ -723,11 +728,12 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
 
             request.messages.push_back(
                 {llm::LlmRole::Tool, formatted_tool_result, call.name, call.id});
-            task.steps.push_back(std::string(tool_result.success ? "Tool executed: "
-                                                                 : "Tool failed: ") +
-                                 call.name + " (" + command.command + ")");
-            logger_.LogToolExecution(task.id, tool_result.tool_name.empty() ? call.name : tool_result.tool_name,
-                                     command.command, tool_result.duration_ms);
+            task.steps.push_back(
+                std::string(tool_result.success ? "Tool executed: " : "Tool failed: ") + call.name +
+                " (" + command.command + ")");
+            logger_.LogToolExecution(
+                task.id, tool_result.tool_name.empty() ? call.name : tool_result.tool_name,
+                command.command, tool_result.duration_ms);
             if (IsRelevantLocalMutationTool(call) && tool_result.success &&
                 tool_result.has_tool_execution) {
                 has_successful_mutation_tool_execution = true;
@@ -753,13 +759,12 @@ tools::ToolResult Agent::ExecuteLlmTask(Task& task, bool permission_approved) {
                 requires_file_content_mutation && has_successful_file_read &&
                 IndicatesNoFileContentChange(llm_response.content);
             const bool missing_required_mutation_execution =
-                requires_file_content_mutation ? !has_successful_file_content_mutation &&
-                                                     !verified_no_file_content_change
-                                               : !has_successful_mutation_tool_execution;
+                requires_file_content_mutation
+                    ? !has_successful_file_content_mutation && !verified_no_file_content_change
+                    : !has_successful_mutation_tool_execution;
             if (requires_mutation_tool && missing_required_mutation_execution &&
                 mutation_tool_retries == 0) {
-                request.messages.push_back(
-                    {llm::LlmRole::Assistant, llm_response.content, "", ""});
+                request.messages.push_back({llm::LlmRole::Assistant, llm_response.content, "", ""});
                 request.messages.push_back({llm::LlmRole::User, kMutationToolRetry, "", ""});
                 task.steps.push_back("AI response rejected: mutation request requires a tool call");
                 ++mutation_tool_retries;
@@ -867,8 +872,9 @@ Task Agent::RunTask(Task task, bool permission_approved) {
             }
         }
     } else {
-        const auto result = IsDirectCommand(input) ? tool_dispatcher_.Execute(input, permission_approved)
-                                                    : ExecuteLlmTask(task, permission_approved);
+        const auto result = IsDirectCommand(input)
+                                ? tool_dispatcher_.Execute(input, permission_approved)
+                                : ExecuteLlmTask(task, permission_approved);
 
         if (result.need_permission) {
             task.status = TaskStatus::NeedPermission;

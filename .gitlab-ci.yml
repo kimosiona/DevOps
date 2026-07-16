@@ -24,6 +24,7 @@ variables:
 build_project:
   stage: build
   script:
+    - ./scripts/format.sh --check
     - cmake -S . -B build
     - cmake --build build
 

@@ -16,13 +16,16 @@ pipeline {
 
         stage('Test') {
             steps {
-                sh 'ctest --test-dir build --output-on-failure || true'
+                sh 'ctest --test-dir build --output-on-failure'
             }
         }
 
         stage('Static Analysis') {
+            when {
+                expression { fileExists('sonar-project.properties') }
+            }
             steps {
-                sh 'echo "Run SonarQube analysis here after scanner configuration is added."'
+                sh 'sonar-scanner'
             }
         }
     }

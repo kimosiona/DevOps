@@ -21,7 +21,9 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 - DeepSeek 已接入自然语言任务，不再设置固定的模型/工具交互轮数上限。
 - 安全 Shell 命令自动通过；危险命令、AI 写入和编辑保留确认。
 - Web Search 支持 Mock 和百炼 Provider，并包含超时与重试。
-- MCP 支持服务列表、工具发现和调用；本地 `demo` Server 可稳定演示。
+- MCP 支持 stdio/Streamable HTTP 服务列表、工具发现和调用；本地 `demo` Server
+  可稳定演示。外部工具由 `mcp tools` 显式发现，之后才会加入当前会话的 LLM 工具列表，
+  避免普通对话隐式启动进程或访问网络。
 - History、Replay、Rerun、Context 和结构化执行日志可用。
 - GitLab CI 使用独立的 Build、Test、Deploy 阶段；每个 Job 使用独立构建目录，
   默认分支和 Tag 自动部署，功能分支可手动部署。

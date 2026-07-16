@@ -458,7 +458,10 @@ ToolDispatcher::ToolDispatcher(std::shared_ptr<const HttpClient> gitlab_http_cli
 }
 
 std::vector<mcp::McpTool> ToolDispatcher::ListMcpTools() const {
-    return mcp_client_.ListTools();
+    // Building an ordinary LLM request must stay local and fast. External MCP
+    // discovery is intentionally triggered by the explicit `mcp tools`
+    // command; tools discovered there remain available from the session cache.
+    return mcp_client_.ListKnownTools();
 }
 
 ToolResult ToolDispatcher::Execute(const std::string& input, bool permission_approved) {
@@ -1099,8 +1102,17 @@ ToolResult ToolDispatcher::ExecuteGitLabCiRescue(const std::string& request_key,
                 }
             }
 
-            output << "Status: " << (verification_passed ? "passed" : "failed") << "\n";
-            if (verification_passed && repair_applied) {
+            const bool verification_attempted =
+                pending.plan.repair.available || !pending.plan.steps.empty();
+            if (!verification_attempted) {
+                output << "Status: not-run\n";
+            } else {
+                output << "Status: " << (verification_passed ? "passed" : "failed") << "\n";
+            }
+            if (!verification_attempted) {
+                output << "Summary: No safe local verification was generated; follow the remote "
+                          "diagnosis actions.\n";
+            } else if (verification_passed && repair_applied) {
                 output << "Summary: Red2Green applied the reviewed repair and local CMake/CTest "
                           "verification passed.\n";
             } else if (verification_passed) {
@@ -1118,8 +1130,11 @@ ToolResult ToolDispatcher::ExecuteGitLabCiRescue(const std::string& request_key,
             }
 
             ToolResult result;
-            result.success = true;
+            result.success = !verification_attempted || verification_passed;
             result.output = output.str();
+            if (!result.success) {
+                result.error = result.output;
+            }
             MarkExecution(result, "CiRescueController",
                           "job_id=" + pending.collection.diagnosis_request.target.job_id,
                           started_at);

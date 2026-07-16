@@ -139,16 +139,15 @@ bool IsDiffCommand(const std::string& input) {
 }
 
 bool IsCiCommand(const std::string& input) {
-    return input == "ci diagnose" || input.rfind("ci diagnose ", 0) == 0 ||
-           input == "ci rescue" || input.rfind("ci rescue ", 0) == 0;
+    return input == "ci diagnose" || input.rfind("ci diagnose ", 0) == 0 || input == "ci rescue" ||
+           input.rfind("ci rescue ", 0) == 0;
 }
 
 std::string ValueAfterPrefix(const std::string& line, const std::string& prefix) {
     return line.rfind(prefix, 0) == 0 ? line.substr(prefix.size()) : "";
 }
 
-devops::tui::DiagnosticSummaryView BuildDiagnosticSummary(
-    const devops::agent::Task& task) {
+devops::tui::DiagnosticSummaryView BuildDiagnosticSummary(const devops::agent::Task& task) {
     devops::tui::DiagnosticSummaryView view;
     view.visible = true;
     view.status = ToViewStatus(task.status);
@@ -277,10 +276,8 @@ namespace devops::tui {
 
 std::vector<std::string> TuiApp::GetCommandSuggestions(const std::string& prefix) const {
     const std::vector<std::string> commands = {
-        "help", "read", "write", "edit", "shell", "list", "ls",
-        "pwd", "clear", "cls", "web", "ci", "skill", "history",
-        "replay", "rerun", "context", "mcp", "exit"
-    };
+        "help", "read", "write", "edit",    "shell",  "list",  "ls",      "pwd", "clear", "cls",
+        "web",  "ci",   "skill", "history", "replay", "rerun", "context", "mcp", "exit"};
 
     std::vector<std::string> matches;
     std::string lower_prefix = prefix;
@@ -378,14 +375,15 @@ void TuiApp::PrintWelcome() const {
     std::cout << Color::Gray << "    ───  AI Coding Agent v1.0  ───\n" << Color::Reset;
     std::cout << Color::Gray << "    ───  C++17  |  TUI  |  DevOps  ───\n" << Color::Reset;
     std::cout << "\n";
-    std::cout
-        << Color::Yellow
-        << "    read  write  edit  shell  list  pwd  web  ci  skill  history  context  replay  mcp  "
-           "help  exit\n"
-        << Color::Reset;
-    std::cout << Color::Gray
-              << "    Enter: submit  Ctrl+Enter/Ctrl+J: newline  Up/Down: history  Esc: cancel input\n"
+    std::cout << Color::Yellow
+              << "    read  write  edit  shell  list  pwd  web  ci  skill  history  context  "
+                 "replay  mcp  "
+                 "help  exit\n"
               << Color::Reset;
+    std::cout
+        << Color::Gray
+        << "    Enter: submit  Ctrl+Enter/Ctrl+J: newline  Up/Down: history  Esc: cancel input\n"
+        << Color::Reset;
 
     try {
         storage::Storage storage;
@@ -409,7 +407,8 @@ void TuiApp::PrintWelcome() const {
 void TuiApp::PrintHelp() const {
     std::cout << "\n" << Color::Bold << "Commands:" << Color::Reset << "\n";
     std::cout << Color::Gray
-              << "  Input: Enter submits; Ctrl+Enter or Ctrl+J inserts a newline; Up/Down recalls history; Esc cancels.\n"
+              << "  Input: Enter submits; Ctrl+Enter or Ctrl+J inserts a newline; Up/Down recalls "
+                 "history; Esc cancels.\n"
               << Color::Reset;
     std::cout << "  " << Color::Green << "help" << Color::Reset << "              Show this help\n";
     std::cout << "  " << Color::Green << "read <path>" << Color::Reset << "       Read a file\n";

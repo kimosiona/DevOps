@@ -738,10 +738,41 @@ int main(int argc, char* argv[]) {
     Check(completed_rescue_diff.success &&
               completed_rescue_diff.output.find("devops_app") != std::string::npos,
           "CI rescue repairs should remain available through the normal diff command");
+
+    fs::create_directories("ci-rescue-failure-fixture", error_code);
+    {
+        std::ofstream cmake_file("ci-rescue-failure-fixture/CMakeLists.txt");
+        cmake_file << "cmake_minimum_required(VERSION 3.16)\n"
+                   << "project(CiRescueFailureFixture NONE)\n"
+                   << "add_custom_target(devops_app COMMAND ${CMAKE_COMMAND} -E false)\n"
+                   << "enable_testing()\n";
+    }
+    {
+        std::ofstream ci_file("ci-rescue-failure-fixture/.gitlab-ci.yml");
+        ci_file << "build_project:\n"
+                << "  script:\n"
+                << "    - cmake --build build --target devops_ap\n";
+    }
+    auto failing_rescue_http = std::make_shared<FakeHttpClient>();
+    failing_rescue_http->get_responses = rescue_http->get_responses;
+    devops::tools::ToolDispatcher failing_rescue_dispatcher(failing_rescue_http);
+    Check(failing_rescue_dispatcher.Execute("shell cd ci-rescue-failure-fixture").success,
+          "failing CI rescue fixture should become the shell workspace");
+    Check(failing_rescue_dispatcher.Execute("ci rescue latest feature/red").need_permission,
+          "failing CI rescue should still require GitLab read approval");
+    Check(failing_rescue_dispatcher.Execute("ci rescue latest feature/red", true).need_permission,
+          "failing CI rescue should still require repair approval");
+    const auto failed_rescue =
+        failing_rescue_dispatcher.Execute("ci rescue latest feature/red", true);
+    Check(!failed_rescue.success && failed_rescue.has_tool_execution &&
+              failed_rescue.error.find("Status: failed") != std::string::npos,
+          "CI rescue should fail the task when local verification fails");
+
     ClearTestEnvironment("GITLAB_API_URL");
     ClearTestEnvironment("GITLAB_PROJECT_ID");
     ClearTestEnvironment("GITLAB_TOKEN");
     fs::remove_all("ci-rescue-fixture", error_code);
+    fs::remove_all("ci-rescue-failure-fixture", error_code);
     const auto missing_ci_log = dispatcher.Execute("ci diagnose missing-ci-job.log");
     Check(!missing_ci_log.success &&
               missing_ci_log.error.find("File does not exist") != std::string::npos,
@@ -780,6 +811,22 @@ int main(int argc, char* argv[]) {
         Check(failing_client.LastError().find("fixture startup failure") != std::string::npos,
               "MCP startup errors should include captured server stderr");
     }
+
+    {
+        std::ofstream config("mcp-known-tools-config.json");
+        config
+            << R"json({"servers":[{"name":"demo","transport":"mock","endpoint":"local://demo","enabled":true},{"name":"remote","transport":"streamable-http","endpoint":"https://mcp.example.test","enabled":true}]})json";
+    }
+    auto lazy_mcp_http = std::make_shared<FakeHttpClient>();
+    {
+        devops::mcp::McpClient lazy_mcp_client("mcp-known-tools-config.json", lazy_mcp_http);
+        const auto known_tools = lazy_mcp_client.ListKnownTools();
+        Check(known_tools.size() == 2 && known_tools[0].server_name == "demo",
+              "known MCP tools should include the local demo without external discovery");
+        Check(lazy_mcp_http->post_calls == 0,
+              "known MCP tool lookup should not make hidden HTTP requests");
+    }
+    fs::remove("mcp-known-tools-config.json", error_code);
 
     const auto demo_mcp = dispatcher.Execute("mcp call demo.echo permission-check");
     Check(demo_mcp.success, "built-in read-only MCP demo tool should run without confirmation");
@@ -1511,6 +1558,41 @@ int main(int argc, char* argv[]) {
               "AI agent should return the tool result to the model");
         Check(fake_agent_llm->requests[1].messages.back().tool_call_id == "call-agent-read",
               "AI agent should preserve the tool call id when returning a result");
+    }
+
+    auto mcp_agent_llm = std::make_shared<FakeLlmClient>();
+    devops::llm::LlmResponse mcp_tool_response;
+    mcp_tool_response.success = true;
+    mcp_tool_response.tool_calls.push_back(
+        {"call-agent-mcp", "mcp__demo__project_info", R"json({})json"});
+    devops::llm::LlmResponse mcp_final_response;
+    mcp_final_response.success = true;
+    mcp_final_response.content = "The project information was read through MCP.";
+    mcp_agent_llm->responses = {mcp_tool_response, mcp_final_response};
+
+    devops::agent::Agent mcp_agent(mcp_agent_llm);
+    auto mcp_agent_task = mcp_agent.CreateTask("Use MCP to inspect this project.");
+    mcp_agent_task = mcp_agent.RunTask(mcp_agent_task);
+    Check(mcp_agent_task.status == TaskStatus::Done && mcp_agent_llm->requests.size() == 2,
+          "AI agent should execute a local MCP tool and return to the model");
+    if (!mcp_agent_llm->requests.empty()) {
+        const auto has_demo_project_info =
+            std::any_of(mcp_agent_llm->requests.front().tools.begin(),
+                        mcp_agent_llm->requests.front().tools.end(),
+                        [](const devops::llm::LlmToolDefinition& tool) {
+                            return tool.name == "mcp__demo__project_info";
+                        });
+        Check(has_demo_project_info,
+              "AI agent should expose demo MCP tools without duplicating the server name");
+    }
+    if (mcp_agent_llm->requests.size() == 2) {
+        const auto has_mcp_result = std::any_of(
+            mcp_agent_llm->requests[1].messages.begin(), mcp_agent_llm->requests[1].messages.end(),
+            [](const devops::llm::LlmMessage& message) {
+                return message.role == devops::llm::LlmRole::Tool &&
+                       message.content.find("MCP server: demo") != std::string::npos;
+            });
+        Check(has_mcp_result, "AI agent should execute the correctly qualified demo MCP tool name");
     }
 
     auto long_running_agent_llm = std::make_shared<FakeLlmClient>();

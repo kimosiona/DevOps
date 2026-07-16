@@ -54,14 +54,14 @@ class McpClient {
 
     McpClient();
     explicit McpClient(const std::string& config_path);
-    McpClient(const std::string& config_path,
-              std::shared_ptr<const tools::HttpClient> http_client);
+    McpClient(const std::string& config_path, std::shared_ptr<const tools::HttpClient> http_client);
     ~McpClient();
 
     McpClient(const McpClient&) = delete;
     McpClient& operator=(const McpClient&) = delete;
 
     std::vector<McpTool> ListTools() const;
+    std::vector<McpTool> ListKnownTools() const;
     std::vector<McpServerState> ListServerStates() const;
     McpCallResult CallTool(const std::string& name, const std::string& arguments) const;
 

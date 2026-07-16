@@ -96,6 +96,9 @@ MCP 是底层外部工具接入层。MCP 工具先作为 `ToolDispatcher` 可调
 - 向 `ToolDispatcher` 提供 `mcp tools` 与 `mcp call` 命令；
 - 对未知工具、调用失败和协议错误返回明确错误。
 
+外部 stdio/Streamable HTTP 服务只在显式执行 `mcp tools` 或直接调用其工具时连接。
+普通 LLM 请求只复用本地 demo 与当前会话已经发现的工具，避免隐式启动进程或网络请求。
+
 关系：
 
 ```text
@@ -238,8 +241,8 @@ data/
 
 | 模块 | 当前状态 | 后续 |
 | --- | --- | --- |
-| Skill | 基础命令型 executor 已运行 | 按预留接口实现 Web Search executor |
-| MCP | stdio 工具发现、调用和权限检查已运行 | 扩展更多 MCP Server 配置 |
+| Skill | 配置加载、命令型 executor 与 Web Search executor 已运行 | 增加面向具体开发场景的高层 Skill |
+| MCP | stdio/Streamable HTTP 工具发现、调用和权限检查已运行 | 扩展认证方式与更多 MCP Server 配置 |
 | Web | Mock 与百炼 Provider 已运行；百炼负责真实搜索 | 增加缓存与重试策略 |
 | AI | `Agent` 已接入 `LlmClient`/DeepSeek；自然语言任务没有固定全局轮数上限，Web Search 通过有效结果/空结果收敛策略防止循环 | 扩展工具覆盖和模型 Provider，同时保持 `ToolDispatcher`/`PermissionManager` 风险控制 |
 | CI Diagnosis | 离线与 GitLab 证据化诊断已运行；`ci rescue latest [branch]` 可发现最近失败 Job、审核确定性 Diff 并本地验证 | 扩展更多窄而可靠的修复 recipe 与救援记录回放 |

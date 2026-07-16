@@ -23,9 +23,8 @@ TuiApp -> Agent -> Task -> ToolDispatcher -> PermissionManager -> Tool
 
 `main` contains the complete basic AI Coding Agent loop and the repaired
 GitLab Build/Test/Deploy behavior. The practical baseline is beyond the
-original milestone document. The current feature branch
-`codex/ci-rescue-red2green` adds the Red2Green rescue workflow described
-below; merge it before relying on `ci rescue` from `main`.
+original milestone document. Red2Green CI Rescue is merged into `main` and is
+available through the `ci rescue` commands described below.
 
 - Local file tools work: `read`, `write`, `edit`.
 - `write` and `edit` generate an in-memory unified diff; `diff` shows the
@@ -59,9 +58,12 @@ below; merge it before relying on `ci rescue` from `main`.
   commands.
 - Web Search is implemented as a tool plus `builtin:web_search` executor.
   It uses the mock provider by default; the Bailian provider is optional.
-- MCP is implemented through `McpClient`, JSON-RPC/stdin transport helpers,
-  and `config/mcp_servers.json`. `mcp servers`, `mcp tools`, and
-  `mcp call <server.tool> [arguments]` are supported.
+- MCP is implemented through `McpClient`, JSON-RPC/stdin and Streamable HTTP
+  transport helpers, and `config/mcp_servers.json`. `mcp servers`, `mcp tools`,
+  and `mcp call <server.tool> [arguments]` are supported. Ordinary LLM tasks
+  use only local demo tools and tools already discovered in the current
+  session; run `mcp tools` explicitly before expecting an external MCP tool to
+  appear in the LLM tool list.
 - Natural-language tasks use `LlmClient` and `DeepSeekClient`. The model can
   call file, shell, list, working-directory, and Web Search tools, and the
   results are returned to the model without a fixed global round limit. Web
@@ -74,15 +76,15 @@ below; merge it before relying on `ci rescue` from `main`.
   with `DEEPSEEK_TIMEOUT_SECONDS` and `DEEPSEEK_RETRIES`. Oversized individual
   tool results are truncated before being sent back to the model.
 - GitLab CI uses the project macOS shell runner tagged `mac-shell` and runs
-  CMake configure, build, and CTest. On the current CI repair branch,
+  formatting, CMake configure, build, and CTest. In the current baseline,
   `deploy_local` rebuilds `devops_app` in `build-deploy` after tests rather
   than downloading a build artifact: this avoids the GitLab artifact-download
   403 seen on the local runner.
 - On this GitLab instance, a source-branch commit can create both a passing
   branch pipeline and a duplicate `merge_request_event` pipeline that reports
-  a CI configuration error. The CI repair branch explicitly skips the latter;
-  the source-branch pipeline remains the Merge Request's single build/test
-  check, and a post-merge `main` pipeline still runs automatically.
+  a CI configuration error. The checked-in CI configuration explicitly skips
+  the latter; the source-branch pipeline remains the Merge Request's single
+  build/test check, and a post-merge `main` pipeline still runs automatically.
 - `ci diagnose <job-log-file>` reads evidence through `ToolDispatcher` and
   `PermissionManager`, then uses the side-effect-free
   `RuleBasedCiDiagnosisEngine`. Initial findings cover Docker image pulls,
@@ -303,9 +305,8 @@ permission policy. Other MCP calls should preserve explicit permission checks.
 
 ## Current Follow-up Priorities
 
-1. Merge `codex/ci-rescue-red2green`, then run `ci rescue latest` against a
-   disposable failed GitLab Job and verify both permission prompts, the Diff,
-   and the final CMake/CTest report.
+1. Keep `ci rescue latest` covered by disposable failed GitLab Jobs and verify
+   both permission prompts, the Diff, and the final CMake/CTest report.
 2. Keep TUI rendering, diagnosis rules, and rescue planning independent. The
    planner and diagnosis engine must remain free of file, shell, network, and
    ANSI rendering side effects.
@@ -315,9 +316,8 @@ permission policy. Other MCP calls should preserve explicit permission checks.
 4. Persist rescue evidence, plan, Diff, and verification results so a developer
    can inspect or replay a previous incident.
 5. Keep Mock Web Search and demo MCP as reliable offline demos.
-6. Fix the existing clang-format failure in
-   `include/tui/TerminalDashboard.h`, and keep README/design/milestones
-   aligned with actual merged code.
+6. Keep README/design/milestones aligned with actual merged code and preserve
+   the format check in CI.
 
 ## Review Checklist
 

@@ -6,8 +6,7 @@
 
 namespace devops::tui {
 
-std::string DiffRenderer::Render(const std::string& raw_diff,
-                                 std::size_t terminal_width) const {
+std::string DiffRenderer::Render(const std::string& raw_diff, std::size_t terminal_width) const {
     std::istringstream stream(raw_diff);
     std::string line;
     std::ostringstream output;
@@ -28,8 +27,8 @@ std::string DiffRenderer::Render(const std::string& raw_diff,
 
             std::string label = (prefix == '-') ? "--- a/" : "+++ b/";
             std::string color = (prefix == '-') ? Color::BrightRed : Color::BrightGreen;
-            output << "\n" << Color::Bold << Color::Cyan
-                   << label << current_file << Color::Reset << "\n";
+            output << "\n"
+                   << Color::Bold << Color::Cyan << label << current_file << Color::Reset << "\n";
             continue;
         }
 
@@ -42,8 +41,7 @@ std::string DiffRenderer::Render(const std::string& raw_diff,
             added_lines = 0;
             removed_lines = 0;
             in_hunk = false;
-            output << Color::Bold << Color::Cyan
-                   << current_file << Color::Reset << "\n";
+            output << Color::Bold << Color::Cyan << current_file << Color::Reset << "\n";
             continue;
         }
 
@@ -57,25 +55,21 @@ std::string DiffRenderer::Render(const std::string& raw_diff,
         // diff content inside hunk
         if (in_hunk) {
             char first_char = line.empty() ? ' ' : line[0];
-            std::string content =
-                line.size() > 1 ? line.substr(1) : "";
+            std::string content = line.size() > 1 ? line.substr(1) : "";
 
             content = TruncateLine(content, terminal_width);
 
             switch (first_char) {
                 case '+':
                     added_lines++;
-                    output << Color::BrightGreen << "+ " << content
-                           << Color::Reset << "\n";
+                    output << Color::BrightGreen << "+ " << content << Color::Reset << "\n";
                     break;
                 case '-':
                     removed_lines++;
-                    output << Color::BrightRed << "- " << content
-                           << Color::Reset << "\n";
+                    output << Color::BrightRed << "- " << content << Color::Reset << "\n";
                     break;
                 case ' ':
-                    output << Color::Gray << "  " << content
-                           << Color::Reset << "\n";
+                    output << Color::Gray << "  " << content << Color::Reset << "\n";
                     break;
                 default:
                     output << line << "\n";
@@ -92,8 +86,7 @@ std::string DiffRenderer::Render(const std::string& raw_diff,
     return output.str();
 }
 
-std::string DiffRenderer::RenderChange(const std::string& file_path,
-                                       const std::string& old_text,
+std::string DiffRenderer::RenderChange(const std::string& file_path, const std::string& old_text,
                                        const std::string& new_text,
                                        std::size_t terminal_width) const {
     // 统计行数
@@ -159,8 +152,7 @@ std::string DiffRenderer::RenderHunkHeader(const std::string& header) const {
     return Color::Bold + Color::Magenta + header + Color::Reset;
 }
 
-std::string DiffRenderer::RenderFileSummary(const std::string& file, int added,
-                                             int removed) const {
+std::string DiffRenderer::RenderFileSummary(const std::string& file, int added, int removed) const {
     std::ostringstream summary;
     summary << Color::Bold << Color::Yellow << " " << file << " " << Color::Reset;
 
@@ -174,8 +166,7 @@ std::string DiffRenderer::RenderFileSummary(const std::string& file, int added,
     return summary.str();
 }
 
-std::string DiffRenderer::TruncateLine(const std::string& line,
-                                       std::size_t max_width) const {
+std::string DiffRenderer::TruncateLine(const std::string& line, std::size_t max_width) const {
     if (max_width < 8) return line;
     if (line.length() <= max_width - 2) return line;
     return line.substr(0, max_width - 5) + "...";

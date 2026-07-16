@@ -4,11 +4,11 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <map>
 #include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
-#include <map>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -79,13 +79,8 @@ std::string TranslateCommand(const std::string& command) {
     rest = Trim(rest);
 
     static const std::map<std::string, std::string> kTranslationTable = {
-        {"ls", "dir"},
-        {"ll", "dir"},
-        {"rm", "del"},
-        {"cat", "type"},
-        {"cp", "copy"},
-        {"mv", "move"},
-        {"clear", "cls"},
+        {"ls", "dir"},  {"ll", "dir"},  {"rm", "del"},    {"cat", "type"},
+        {"cp", "copy"}, {"mv", "move"}, {"clear", "cls"},
     };
 
     const auto it = kTranslationTable.find(first_word);
@@ -121,10 +116,8 @@ bool IsValidUtf8(const std::string& text) {
         }
 
         const unsigned char second_byte = static_cast<unsigned char>(text[index + 1]);
-        if (second_byte < 0x80 || second_byte > 0xBF ||
-            (byte == 0xE0 && second_byte < 0xA0) ||
-            (byte == 0xED && second_byte > 0x9F) ||
-            (byte == 0xF0 && second_byte < 0x90) ||
+        if (second_byte < 0x80 || second_byte > 0xBF || (byte == 0xE0 && second_byte < 0xA0) ||
+            (byte == 0xED && second_byte > 0x9F) || (byte == 0xF0 && second_byte < 0x90) ||
             (byte == 0xF4 && second_byte > 0x8F)) {
             return false;
         }
@@ -143,8 +136,8 @@ bool IsValidUtf8(const std::string& text) {
 }
 
 std::string ConvertToUtf8(const std::string& text, UINT code_page) {
-    const int wide_length = MultiByteToWideChar(code_page, 0, text.data(),
-                                                 static_cast<int>(text.size()), nullptr, 0);
+    const int wide_length =
+        MultiByteToWideChar(code_page, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
     if (wide_length <= 0) {
         return "";
     }
@@ -155,8 +148,8 @@ std::string ConvertToUtf8(const std::string& text, UINT code_page) {
         return "";
     }
 
-    const int utf8_length =
-        WideCharToMultiByte(CP_UTF8, 0, wide_text.data(), wide_length, nullptr, 0, nullptr, nullptr);
+    const int utf8_length = WideCharToMultiByte(CP_UTF8, 0, wide_text.data(), wide_length, nullptr,
+                                                0, nullptr, nullptr);
     if (utf8_length <= 0) {
         return "";
     }

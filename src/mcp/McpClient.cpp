@@ -69,7 +69,8 @@ std::string FindResponseHeader(const devops::tools::HttpResponse& response,
     for (auto iterator = response.response_headers.rbegin();
          iterator != response.response_headers.rend(); ++iterator) {
         const auto separator = iterator->find(':');
-        if (separator == std::string::npos || ToLower(iterator->substr(0, separator)) != expected_name) {
+        if (separator == std::string::npos ||
+            ToLower(iterator->substr(0, separator)) != expected_name) {
             continue;
         }
         return Trim(iterator->substr(separator + 1));
@@ -94,10 +95,9 @@ std::vector<std::string> BuildHttpHeaders(const devops::mcp::McpServerConfig& se
     std::vector<std::string> headers = server.headers;
     headers.push_back("Content-Type: application/json");
     headers.push_back("Accept: application/json, text/event-stream");
-    headers.push_back("MCP-Protocol-Version: " +
-                      (session.negotiated_protocol_version.empty()
-                           ? std::string(kMcpProtocolVersion)
-                           : session.negotiated_protocol_version));
+    headers.push_back("MCP-Protocol-Version: " + (session.negotiated_protocol_version.empty()
+                                                      ? std::string(kMcpProtocolVersion)
+                                                      : session.negotiated_protocol_version));
     if (!session.http_session_id.empty()) {
         headers.push_back("MCP-Session-Id: " + session.http_session_id);
     }
@@ -258,6 +258,33 @@ std::vector<McpTool> McpClient::ListTools() const {
             tool.server_name = server.name;
         }
         tools.insert(tools.end(), server_tools.begin(), server_tools.end());
+    }
+
+    return tools;
+}
+
+std::vector<McpTool> McpClient::ListKnownTools() const {
+    std::vector<McpTool> tools;
+
+    for (const auto& server : servers_) {
+        if (!server.enabled || !SupportsToolDiscovery(server)) {
+            continue;
+        }
+
+        if (IsDemoServer(server)) {
+            auto server_tools = BuildDemoTools(server);
+            tools.insert(tools.end(), server_tools.begin(), server_tools.end());
+            continue;
+        }
+
+        const auto session = sessions_.find(server.name);
+        if (session == sessions_.end() || session->second == nullptr ||
+            !session->second->tools_loaded) {
+            continue;
+        }
+
+        tools.insert(tools.end(), session->second->cached_tools.begin(),
+                     session->second->cached_tools.end());
     }
 
     return tools;
@@ -655,8 +682,8 @@ bool McpClient::SendHttpRequest(const McpServerConfig& server, SessionState& ses
         return false;
     }
 
-    const auto http_response =
-        http_client_->Post(server.endpoint, BuildHttpHeaders(server, session), SerializeJson(request));
+    const auto http_response = http_client_->Post(
+        server.endpoint, BuildHttpHeaders(server, session), SerializeJson(request));
     if (!IsSuccessful(http_response)) {
         error = BuildHttpError(http_response);
         return false;
@@ -680,8 +707,8 @@ bool McpClient::SendHttpNotification(const McpServerConfig& server, SessionState
         return false;
     }
 
-    const auto http_response = http_client_->Post(server.endpoint, BuildHttpHeaders(server, session),
-                                                  SerializeJson(notification));
+    const auto http_response = http_client_->Post(
+        server.endpoint, BuildHttpHeaders(server, session), SerializeJson(notification));
     if (!IsSuccessful(http_response)) {
         error = BuildHttpError(http_response);
         return false;
@@ -1000,8 +1027,8 @@ McpCallResult McpClient::CallHttpTool(const McpServerConfig& server, const std::
 
     const JsonValue* response_error = GetObjectField(response, "error");
     if (response_error != nullptr) {
-        result.error = "MCP tool call failed for '" + tool_name + "': " +
-                       FormatMcpProtocolError(*response_error) + "\n" +
+        result.error = "MCP tool call failed for '" + tool_name +
+                       "': " + FormatMcpProtocolError(*response_error) + "\n" +
                        BuildArgumentHelp(tool_name, usage);
         session->runtime_error = result.error;
         last_error_ = result.error;
@@ -1010,8 +1037,8 @@ McpCallResult McpClient::CallHttpTool(const McpServerConfig& server, const std::
 
     const JsonValue* response_result = GetObjectField(response, "result");
     if (response_result == nullptr || !response_result->IsObject()) {
-        result.error = "MCP tool call failed for '" + tool_name +
-                       "': response is missing result object.";
+        result.error =
+            "MCP tool call failed for '" + tool_name + "': response is missing result object.";
         session->runtime_error = result.error;
         last_error_ = result.error;
         return result;
@@ -1020,9 +1047,10 @@ McpCallResult McpClient::CallHttpTool(const McpServerConfig& server, const std::
     const bool is_error = GetBoolField(*response_result, "isError", false);
     const std::string formatted_output = FormatToolContent(*response_result);
     if (is_error) {
-        result.error = "MCP tool returned an error for '" + tool_name + "':\n" +
-                       (formatted_output.empty() ? SerializeJson(*response_result) : formatted_output) +
-                       "\n" + BuildArgumentHelp(tool_name, usage);
+        result.error =
+            "MCP tool returned an error for '" + tool_name + "':\n" +
+            (formatted_output.empty() ? SerializeJson(*response_result) : formatted_output) + "\n" +
+            BuildArgumentHelp(tool_name, usage);
         last_error_ = result.error;
         return result;
     }

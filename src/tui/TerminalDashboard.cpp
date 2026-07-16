@@ -33,9 +33,8 @@ std::string Trim(const std::string& text) {
 }
 
 std::string ToLowerAscii(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char value) {
-        return static_cast<char>(std::tolower(value));
-    });
+    std::transform(text.begin(), text.end(), text.begin(),
+                   [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
     return text;
 }
 
@@ -226,16 +225,14 @@ std::vector<std::string> SplitLines(const std::string& text) {
     return lines;
 }
 
-std::vector<std::string> WindowLines(const std::vector<std::string>& lines,
-                                     std::size_t offset) {
+std::vector<std::string> WindowLines(const std::vector<std::string>& lines, std::size_t offset) {
     std::vector<std::string> visible;
     if (lines.empty()) {
         return visible;
     }
 
     const std::size_t start = std::min(offset, lines.size() - 1);
-    visible.insert(visible.end(), lines.begin() + static_cast<std::ptrdiff_t>(start),
-                   lines.end());
+    visible.insert(visible.end(), lines.begin() + static_cast<std::ptrdiff_t>(start), lines.end());
     return visible;
 }
 
@@ -252,8 +249,8 @@ std::string PanelTitle(const std::string& title, std::size_t width) {
 }
 
 std::vector<std::string> MakePanel(const std::string& title,
-                                   const std::vector<std::string>& content,
-                                   std::size_t width, std::size_t offset = 0) {
+                                   const std::vector<std::string>& content, std::size_t width,
+                                   std::size_t offset = 0) {
     width = std::max<std::size_t>(width, 4);
     std::vector<std::string> panel;
     panel.push_back(PanelTitle(title, width));
@@ -271,19 +268,16 @@ std::vector<std::string> MakePanel(const std::string& title,
     return panel;
 }
 
-void AppendPanel(devops::tui::DashboardFrame& frame,
-                 const std::vector<std::string>& panel) {
+void AppendPanel(devops::tui::DashboardFrame& frame, const std::vector<std::string>& panel) {
     frame.insert(frame.end(), panel.begin(), panel.end());
 }
 
-void AppendSideBySide(devops::tui::DashboardFrame& frame,
-                      const std::vector<std::string>& left,
-                      const std::vector<std::string>& right,
-                      std::size_t left_width, std::size_t right_width) {
+void AppendSideBySide(devops::tui::DashboardFrame& frame, const std::vector<std::string>& left,
+                      const std::vector<std::string>& right, std::size_t left_width,
+                      std::size_t right_width) {
     const std::size_t row_count = std::max(left.size(), right.size());
     for (std::size_t row = 0; row < row_count; ++row) {
-        const std::string left_line =
-            row < left.size() ? left[row] : std::string(left_width, ' ');
+        const std::string left_line = row < left.size() ? left[row] : std::string(left_width, ' ');
         const std::string right_line =
             row < right.size() ? right[row] : std::string(right_width, ' ');
         frame.push_back(left_line + " " + right_line);
@@ -353,8 +347,7 @@ std::vector<std::string> BuildOutputLines(const devops::tui::TuiDashboardViewMod
 
 std::vector<std::string> BuildRuntimeLines(const devops::tui::TuiDashboardViewModel& model) {
     std::ostringstream identity;
-    identity << "provider="
-             << (model.runtime.provider.empty() ? "n/a" : model.runtime.provider);
+    identity << "provider=" << (model.runtime.provider.empty() ? "n/a" : model.runtime.provider);
     identity << "  model=" << (model.runtime.model.empty() ? "n/a" : model.runtime.model);
     if (model.runtime.current_round > 0) {
         identity << "  round=" << model.runtime.current_round;
@@ -369,14 +362,12 @@ std::vector<std::string> BuildRuntimeLines(const devops::tui::TuiDashboardViewMo
     activity << "context=" << model.runtime.context_chars << " chars";
     activity << "  elapsed=" << model.runtime.elapsed_ms << "ms";
     activity << "  network="
-             << (model.runtime.network_status.empty() ? "unknown"
-                                                       : model.runtime.network_status);
+             << (model.runtime.network_status.empty() ? "unknown" : model.runtime.network_status);
     activity << "  focus=" << PanelName(model.focused_panel);
     return {identity.str(), activity.str()};
 }
 
-std::vector<std::string> BuildPermissionLines(
-    const devops::tui::PermissionPromptView& permission) {
+std::vector<std::string> BuildPermissionLines(const devops::tui::PermissionPromptView& permission) {
     std::vector<std::string> lines = {
         "action: " + permission.request.action,
         "target: " + permission.request.target,
@@ -392,9 +383,8 @@ std::vector<std::string> BuildPermissionLines(
 
 bool IsPanelBottom(const std::string& line) {
     return !line.empty() && line.front() == '+' && line.back() == '+' &&
-           std::all_of(line.begin(), line.end(), [](char value) {
-               return value == '+' || value == '-' || value == ' ';
-           });
+           std::all_of(line.begin(), line.end(),
+                       [](char value) { return value == '+' || value == '-' || value == ' '; });
 }
 
 enum class ThemeSection {
@@ -408,8 +398,7 @@ enum class ThemeSection {
     Runtime,
 };
 
-void ReplaceAll(std::string& text, const std::string& target,
-                const std::string& replacement) {
+void ReplaceAll(std::string& text, const std::string& target, const std::string& replacement) {
     std::size_t position = 0;
     while ((position = text.find(target, position)) != std::string::npos) {
         text.replace(position, target.size(), replacement);
@@ -528,8 +517,7 @@ std::string ColorizeContent(const std::string& line, ThemeSection section) {
             color = Color::Cyan;
         }
     } else if (section == ThemeSection::Permission) {
-        color = trimmed.rfind("risk: high", 0) == 0 ? Color::BrightRed
-                                                     : Color::Yellow;
+        color = trimmed.rfind("risk: high", 0) == 0 ? Color::BrightRed : Color::Yellow;
         bold = trimmed.rfind("risk:", 0) == 0;
     } else if (section == ThemeSection::Diagnostics) {
         if (trimmed.find("[critical]") != std::string::npos) {
@@ -569,17 +557,15 @@ std::string ColorizeContent(const std::string& line, ThemeSection section) {
                    Color::Bold + Color::Yellow + "network=waiting-permission" + Color::Reset +
                        Color::Cyan);
         ReplaceAll(themed, "network=degraded",
-                   Color::Bold + Color::Yellow + "network=degraded" + Color::Reset +
-                       Color::Cyan);
+                   Color::Bold + Color::Yellow + "network=degraded" + Color::Reset + Color::Cyan);
         ReplaceAll(themed, "network=error",
-                   Color::Bold + Color::BrightRed + "network=error" + Color::Reset +
-                       Color::Cyan);
+                   Color::Bold + Color::BrightRed + "network=error" + Color::Reset + Color::Cyan);
     }
     return themed;
 }
 
 devops::tui::DashboardFrame ApplyColorTheme(devops::tui::DashboardFrame frame,
-                                             bool colors_enabled) {
+                                            bool colors_enabled) {
     if (!colors_enabled) {
         return frame;
     }
@@ -610,7 +596,7 @@ DashboardFrame TerminalDashboard::Render(const TuiDashboardViewModel& view_model
 
     std::ostringstream project;
     project << (view_model.task.project.name.empty() ? "AI Coding Agent"
-                                                      : view_model.task.project.name);
+                                                     : view_model.task.project.name);
     if (!view_model.task.project.branch.empty()) {
         project << "  branch=" << view_model.task.project.branch;
     }
@@ -628,20 +614,17 @@ DashboardFrame TerminalDashboard::Render(const TuiDashboardViewModel& view_model
     if (width >= kWideLayoutWidth) {
         const std::size_t left_width = (width - 1) / 2;
         const std::size_t right_width = width - left_width - 1;
-        AppendSideBySide(frame,
-                         MakePanel("PLAN", plan_lines, left_width,
-                                   view_model.scroll_offset),
-                         MakePanel("TOOL TIMELINE", tool_lines, right_width,
-                                   view_model.scroll_offset),
-                         left_width, right_width);
+        AppendSideBySide(
+            frame, MakePanel("PLAN", plan_lines, left_width, view_model.scroll_offset),
+            MakePanel("TOOL TIMELINE", tool_lines, right_width, view_model.scroll_offset),
+            left_width, right_width);
     } else {
         AppendPanel(frame, MakePanel("PLAN", plan_lines, width, view_model.scroll_offset));
-        AppendPanel(frame,
-                    MakePanel("TOOL TIMELINE", tool_lines, width, view_model.scroll_offset));
+        AppendPanel(frame, MakePanel("TOOL TIMELINE", tool_lines, width, view_model.scroll_offset));
     }
 
-    AppendPanel(frame, MakePanel("OUTPUT", BuildOutputLines(view_model), width,
-                                 view_model.scroll_offset));
+    AppendPanel(frame,
+                MakePanel("OUTPUT", BuildOutputLines(view_model), width, view_model.scroll_offset));
 
     if (!view_model.task.diff.empty()) {
         AppendPanel(frame, MakePanel("DIFF", SplitLines(view_model.task.diff), width,
@@ -707,7 +690,7 @@ TerminalSize TerminalDashboard::DetectTerminalSize() {
         size.height = static_cast<std::size_t>(info.srWindow.Bottom - info.srWindow.Top + 1);
     }
 #else
-    struct winsize value {};
+    struct winsize value{};
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &value) == 0) {
         if (value.ws_col > 0) {
             size.width = value.ws_col;

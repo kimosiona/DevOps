@@ -176,9 +176,9 @@ PermissionManager::PermissionManager(std::string config_path)
 
 PermissionManager::PermissionRules PermissionManager::DefaultRules() {
     PermissionRules rules;
-    rules.dangerous_commands = {"rm",       "rmdir",    "del",      "rd",       "sudo",
-                                "chmod",    "chown",    "mkfs",     "dd",       "diskpart",
-                                "format",   "shutdown", "reboot",   "Remove-Item"};
+    rules.dangerous_commands = {"rm",     "rmdir",    "del",    "rd",         "sudo",
+                                "chmod",  "chown",    "mkfs",   "dd",         "diskpart",
+                                "format", "shutdown", "reboot", "Remove-Item"};
     rules.protected_paths = {"/etc",
                              "/sys",
                              "/proc",

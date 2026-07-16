@@ -1,7 +1,7 @@
 #include "llm/DeepSeekClient.h"
 
-#include <chrono>
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -190,8 +190,8 @@ LlmResponse DeepSeekClient::Complete(const LlmRequest& request) const {
     try {
         request_body = body.dump();
     } catch (const nlohmann::json::exception& exception) {
-        response.error = std::string("DeepSeek request contains invalid UTF-8 text: ") +
-                         exception.what();
+        response.error =
+            std::string("DeepSeek request contains invalid UTF-8 text: ") + exception.what();
         return response;
     }
     tools::HttpResponse http_response;
