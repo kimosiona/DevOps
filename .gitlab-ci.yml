@@ -19,6 +19,7 @@ default:
 
 variables:
   CMAKE_PREFIX_PATH: "/opt/homebrew"
+  GIT_DEPTH: "0"
 
 build_project:
   stage: build
