@@ -26,7 +26,7 @@ build_project:
   script:
     - ./scripts/format.sh --check
     - cmake -S . -B build
-    - cmake --build buil
+    - cmake --build build
 
 test_project:
   stage: test
