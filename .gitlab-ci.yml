@@ -26,7 +26,8 @@ build_project:
   script:
     - ./scripts/format.sh --check
     - cmake -S . -B build
-    - cmake --build build
+    - cmake --build build --target devops_ap
+
 
 test_project:
   stage: test
