@@ -19,13 +19,13 @@ TuiApp -> Agent -> Task -> ToolDispatcher -> PermissionManager -> Tool
                                   +-> McpClient
 ```
 
-## Snapshot: 2026-07-15
+## Snapshot: 2026-07-16
 
-`main` contains the complete basic AI Coding Agent loop. The practical
-baseline is beyond the original milestone document. The current branch
-`codex/fix-ci-deploy-authorization` also contains two pending CI repairs
-(`82ac495` and `4042b37`); merge that branch before relying on the new deploy
-and merge-request behavior on `main`.
+`main` contains the complete basic AI Coding Agent loop and the repaired
+GitLab Build/Test/Deploy behavior. The practical baseline is beyond the
+original milestone document. The current feature branch
+`codex/ci-rescue-red2green` adds the Red2Green rescue workflow described
+below; merge it before relying on `ci rescue` from `main`.
 
 - Local file tools work: `read`, `write`, `edit`.
 - `write` and `edit` generate an in-memory unified diff; `diff` shows the
@@ -88,17 +88,26 @@ and merge-request behavior on `main`.
   `RuleBasedCiDiagnosisEngine`. Initial findings cover Docker image pulls,
   runner/tag pending jobs, network failures, dependencies, CMake, compilation,
   and CTest. The TUI renders a concise CI diagnosis panel plus the full report.
+- `ci rescue latest [branch]` discovers the latest non-allowed failed GitLab
+  Job, reuses the same collector and diagnosis engine, then asks for a second
+  permission before applying any deterministic repair or running its local
+  CMake/CTest reproduction plan. `ci rescue gitlab <job-id>` supports an
+  explicit Job. The current automatic repair recipe only corrects a unique,
+  high-confidence CMake target-name typo in `.gitlab-ci.yml`; it never commits
+  or pushes.
 
-The next product milestone has exactly two feature tracks:
+The product differentiation is organized around two feature tracks:
 
 1. **TUI Dashboard**: an execution cockpit for plans, conversation, tool
    timeline, Diff, permissions, runtime/context information, and CI findings.
-2. **CI Diagnosis**: evidence-based GitLab/build/test failure analysis that
-   reports root cause, supporting evidence, and suggested next actions.
+2. **CI Diagnosis and Rescue**: evidence-based GitLab/build/test failure
+   analysis plus an approval-gated path from a failed Job to a verified local
+   repair.
 
 Both tracks have shared contracts. Implementations must start from
-`include/tui/TuiDashboard.h` and `include/diagnostics/CiDiagnosis.h`; change
-those contracts deliberately and coordinate before changing field meanings.
+`include/tui/TuiDashboard.h`, `include/diagnostics/CiDiagnosis.h`, and
+`include/diagnostics/CiRescue.h`; change those contracts deliberately and
+coordinate before changing field meanings.
 
 This snapshot is a starting point, not a reason to assume the current branch
 is `main`: always inspect Git state first.
@@ -213,6 +222,8 @@ skill web_search CMake build
 mcp servers
 mcp tools
 mcp call demo.echo hello
+ci diagnose gitlab 12345
+ci rescue latest
 exit
 ```
 
@@ -277,6 +288,10 @@ permission policy. Other MCP calls should preserve explicit permission checks.
   controller collects evidence through existing tools and permissions; a
   `CiDiagnosisEngine` is side-effect free and only analyzes the supplied
   `CiDiagnosisRequest`.
+- `include/diagnostics/CiRescue.h` is the side-effect-free rescue-planning
+  contract. It consumes an existing diagnosis and workspace snapshots; the
+  controller must keep GitLab reads, file edits, shell execution, permissions,
+  and proposed Diff display outside the planner.
 - `include/mcp`, `src/mcp` own MCP protocol/config/session behavior.
 - `include/skills`, `src/skills`, and `config/skills.json` own Skills.
   Dedicated Web/MCP Skills should use an executor, then return to
@@ -288,20 +303,20 @@ permission policy. Other MCP calls should preserve explicit permission checks.
 
 ## Current Follow-up Priorities
 
-1. Merge `codex/fix-ci-deploy-authorization`, then verify its `main` pipeline
-   reaches a successful automatic `deploy_local` job. Do not judge the repair
-   from historical failed pipelines; they remain red records.
-2. Keep the two tracks independent: TUI may display a diagnosis report but
-   must not contain diagnosis rules; the diagnosis engine must not render ANSI
-   output.
-3. Add a GitLab evidence collector for pipeline/job metadata and logs. It must
-   remain outside `CiDiagnosisEngine` and preserve permission/error handling.
-4. Expand diagnosis rules with GitLab YAML validation, artifacts/cache, disk
-   exhaustion, and platform-specific compiler failures.
-5. Add focused tests for every new deterministic diagnosis finding. Keep Mock
-   Web Search and demo MCP as reliable demos.
+1. Merge `codex/ci-rescue-red2green`, then run `ci rescue latest` against a
+   disposable failed GitLab Job and verify both permission prompts, the Diff,
+   and the final CMake/CTest report.
+2. Keep TUI rendering, diagnosis rules, and rescue planning independent. The
+   planner and diagnosis engine must remain free of file, shell, network, and
+   ANSI rendering side effects.
+3. Add further repair recipes only when the match is deterministic, the Diff
+   is narrow, and tests cover ambiguous/no-op cases. Do not turn arbitrary CI
+   logs into generated shell commands.
+4. Persist rescue evidence, plan, Diff, and verification results so a developer
+   can inspect or replay a previous incident.
+5. Keep Mock Web Search and demo MCP as reliable offline demos.
 6. Fix the existing clang-format failure in
-   `include/tools/BailianWebSearchProvider.h`, and keep README/design/milestones
+   `include/tui/TerminalDashboard.h`, and keep README/design/milestones
    aligned with actual merged code.
 
 ## Review Checklist

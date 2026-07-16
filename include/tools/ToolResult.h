@@ -9,6 +9,7 @@ struct ToolResult {
     bool success = false;
     bool need_permission = false;
     permission::PermissionRequest permission_request;
+    std::string proposed_diff;
     std::string output;
     std::string error;
     bool has_tool_execution = false;

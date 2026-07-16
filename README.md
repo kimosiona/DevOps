@@ -6,7 +6,7 @@
 权限确认、Diff、历史回放、Web Search、Skills 和 MCP。项目使用 GitLab CI 与本地
 macOS shell runner 执行 CMake 构建和 CTest。
 
-## Current Status (2026-07-15)
+## Current Status (2026-07-16)
 
 基础闭环已经完成：
 
@@ -25,10 +25,12 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 - History、Replay、Rerun、Context 和结构化执行日志可用。
 - GitLab CI 使用独立的 Build、Test、Deploy 阶段；每个 Job 使用独立构建目录，
   默认分支和 Tag 自动部署，功能分支可手动部署。
+- Red2Green CI Rescue 可以自动寻找最近失败的 GitLab Job，生成本地复现计划，展示确定性
+  修复 Diff，并在两次权限确认后应用修复和运行 CMake/CTest 验证。
 
-## Next Milestone
+## Product Differentiators
 
-下一阶段只推进两个特色方向，避免组员同时修改同一套核心代码。
+项目把基础 Agent 能力组织成两个可以独立验收的开发工作流。
 
 ### 1. TUI Dashboard（首版已实现）
 
@@ -46,13 +48,15 @@ TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
 `TuiDashboardViewModel` 并渲染终端行，不得直接调用 Agent、工具、文件或网络。
 下一步只补键盘事件循环和持续刷新，不再改动该共享 ViewModel 接口。
 
-### 2. CI Diagnosis
+### 2. CI Diagnosis 与 Red2Green Rescue
 
 离线日志和 GitLab API 两种证据来源均已支持：
 
 ```text
 ci diagnose job.log
 ci diagnose gitlab <job-id>
+ci rescue latest [branch]
+ci rescue gitlab <job-id>
 ```
 
 命令会给出：
@@ -73,6 +77,16 @@ ci diagnose gitlab <job-id>
 [include/diagnostics/RuleBasedCiDiagnosisEngine.h](include/diagnostics/RuleBasedCiDiagnosisEngine.h)。
 它是确定性、无网络、无副作用的规则引擎；GitLab API 读取由独立的
 `GitLabCiEvidenceCollector` 完成，再把证据交给引擎。这样网络、权限和诊断规则彼此隔离。
+
+`ci rescue` 在诊断之上形成“发现失败 -> 解释证据 -> 生成计划 -> 审核 Diff -> 本地验证”的
+闭环。当前自动修复刻意保持窄而可靠：仅当 Job 日志中的 CMake 目标名与
+`CMakeLists.txt` 中唯一的真实目标高度接近，且错误名称在 `.gitlab-ci.yml` 中只出现一次时，
+才提出单行替换。GitLab 读取和本地修改分别需要确认；没有确定性修复时只运行安全复现计划，
+基础设施类故障则只报告，不执行无意义的本地构建。
+
+统一规划接口：[include/diagnostics/CiRescue.h](include/diagnostics/CiRescue.h)。
+`CiRescuePlanner` 只根据诊断证据和工作区快照生成计划，不读写文件、不访问网络、不执行命令；
+实际修改和验证仍由 `ToolDispatcher -> PermissionManager -> FileEditTool/ShellTool` 完成。
 
 ## Requirements
 
@@ -148,12 +162,16 @@ export GITLAB_CI_RETRIES=1                 # 可选，0..3
 
 ```text
 ci diagnose gitlab 12345
+ci rescue latest
+ci rescue latest main
+ci rescue gitlab 12345
 ```
 
 该命令是外部只读操作，仍会经过 `PermissionManager` 的显式确认。若程序运行在 GitLab Job
 中，`CI_API_V4_URL`、`CI_PROJECT_ID` 和 `CI_JOB_TOKEN` 可作为对应环境变量的后备值；本地
 模式优先使用 `GITLAB_*` 变量。没有网络或令牌时，继续使用 `ci diagnose <job-log-file>`
-进行完全离线诊断。
+进行完全离线诊断。`ci rescue` 会先确认远程证据读取，再把本地复现步骤和可能的修复 Diff
+展示给用户进行第二次确认；它不会自动提交或推送代码。
 
 基础演示命令：
 
@@ -164,6 +182,7 @@ diff
 shell ls
 ci diagnose job.log
 ci diagnose gitlab 12345
+ci rescue latest
 skill web_search CMake build
 mcp servers
 mcp tools

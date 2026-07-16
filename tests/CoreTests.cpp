@@ -13,6 +13,7 @@
 #include "agent/Task.h"
 #include "context/ContextManager.h"
 #include "diagnostics/CiDiagnosis.h"
+#include "diagnostics/CiRescue.h"
 #include "diagnostics/GitLabCiEvidenceCollector.h"
 #include "diagnostics/RuleBasedCiDiagnosisEngine.h"
 #include "llm/DeepSeekClient.h"
@@ -30,8 +31,8 @@
 #include "tools/WebSearchTool.h"
 #include "tui/Colors.h"
 #include "tui/LineEditor.h"
-#include "tui/TuiDashboard.h"
 #include "tui/TerminalDashboard.h"
+#include "tui/TuiDashboard.h"
 
 namespace {
 
@@ -46,6 +47,13 @@ void Check(bool condition, const std::string& message) {
 
 std::string ReadTextFile(const std::string& path) {
     std::ifstream file(path);
+    std::ostringstream content;
+    content << file.rdbuf();
+    return content.str();
+}
+
+std::string ReadBinaryFile(const std::string& path) {
+    std::ifstream file(path, std::ios::binary);
     std::ostringstream content;
     content << file.rdbuf();
     return content.str();
@@ -140,6 +148,22 @@ void UseMockWebSearchForTests() {
 #endif
 }
 
+void SetTestEnvironment(const char* name, const std::string& value) {
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+
+void ClearTestEnvironment(const char* name) {
+#ifdef _WIN32
+    _putenv_s(name, "");
+#else
+    unsetenv(name);
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -202,8 +226,7 @@ int main(int argc, char* argv[]) {
     dashboard_model.task.project.name = "AI Coding Agent";
     dashboard_model.task.project.path = "/workspace";
     dashboard_model.task.project.branch = "feature/tui";
-    dashboard_model.task.plan_steps.push_back(
-        {"Inspect project", devops::tui::ViewStatus::Done});
+    dashboard_model.task.plan_steps.push_back({"Inspect project", devops::tui::ViewStatus::Done});
     dashboard_model.task.tool_calls.push_back(
         {"read_file", "README.md", devops::tui::ViewStatus::Done, 12});
     dashboard_model.task.output = "终端界面已就绪";
@@ -223,10 +246,11 @@ int main(int argc, char* argv[]) {
           "TUI dashboard should render runtime information");
     Check(wide_dashboard_text.find("network=ready") != std::string::npos,
           "TUI dashboard should render network state without hiding it at normal widths");
-    Check(std::any_of(wide_dashboard.begin(), wide_dashboard.end(), [](const std::string& line) {
-              return line.find("PLAN") != std::string::npos &&
-                     line.find("TOOL TIMELINE") != std::string::npos;
-          }),
+    Check(std::any_of(wide_dashboard.begin(), wide_dashboard.end(),
+                      [](const std::string& line) {
+                          return line.find("PLAN") != std::string::npos &&
+                                 line.find("TOOL TIMELINE") != std::string::npos;
+                      }),
           "wide terminals should render plan and tool timeline side by side");
 
     devops::tui::TuiDashboardViewModel unlimited_round_model = dashboard_model;
@@ -250,12 +274,14 @@ int main(int argc, char* argv[]) {
     dashboard_model.permission.request.risk_level = devops::permission::RiskLevel::High;
     dashboard_model.permission.request.reason = "destructive shell command";
     dashboard_model.task.diff = "\033[31m- old value\033[0m\n\033[32m+ new value\033[0m";
-    const std::string permission_dashboard =
-        JoinLines(dashboard.Render(dashboard_model, {80, 40}));
+    dashboard_model.permission.diff = dashboard_model.task.diff;
+    const std::string permission_dashboard = JoinLines(dashboard.Render(dashboard_model, {80, 40}));
     Check(permission_dashboard.find("PERMISSION REQUIRED") != std::string::npos,
           "TUI dashboard should render permission requests in the main layout");
     Check(permission_dashboard.find("rm -rf demo") != std::string::npos,
           "TUI permission panel should include the protected target");
+    Check(permission_dashboard.find("review the proposed diff") != std::string::npos,
+          "TUI permission panel should direct users to review a proposed diff");
     Check(permission_dashboard.find("- old value") != std::string::npos &&
               permission_dashboard.find('\033') == std::string::npos,
           "TUI dashboard should remove nested ANSI controls before sizing panel content");
@@ -285,9 +311,9 @@ int main(int argc, char* argv[]) {
 
     Check(dashboard.MapInput(":tab").kind == devops::tui::DashboardActionKind::FocusNext,
           "TUI input mapper should expose focus navigation");
-    Check(dashboard.MapInput(":approve").kind ==
-              devops::tui::DashboardActionKind::ApprovePermission,
-          "TUI input mapper should expose permission approval");
+    Check(
+        dashboard.MapInput(":approve").kind == devops::tui::DashboardActionKind::ApprovePermission,
+        "TUI input mapper should expose permission approval");
     const auto submit_action = dashboard.MapInput("read README.md");
     Check(submit_action.kind == devops::tui::DashboardActionKind::Submit &&
               submit_action.text == "read README.md",
@@ -306,6 +332,12 @@ int main(int argc, char* argv[]) {
               diagnosis_dashboard_text.find("docker_image_pull_failed") != std::string::npos,
           "TUI dashboard should render structured CI diagnosis findings");
 
+    diagnosis_dashboard_model.diagnostics.heading = "RED2GREEN CI RESCUE";
+    const std::string rescue_dashboard_text =
+        JoinLines(dashboard.Render(diagnosis_dashboard_model, {100, 30}));
+    Check(rescue_dashboard_text.find("RED2GREEN CI RESCUE") != std::string::npos,
+          "TUI dashboard should render the dedicated CI rescue heading");
+
     devops::diagnostics::RuleBasedCiDiagnosisEngine diagnosis_engine;
     Check(diagnosis_engine.Name() == "rule-based",
           "CI diagnosis engine should expose a stable implementation name");
@@ -318,16 +350,16 @@ int main(int argc, char* argv[]) {
          "context canceled\nERROR: Job failed: failed to pull image gcc:14",
          "", 1, false});
     const auto docker_diagnosis = diagnosis_engine.Diagnose(docker_diagnosis_request);
-    const auto has_docker_finding = std::find_if(
-        docker_diagnosis.findings.begin(), docker_diagnosis.findings.end(),
-        [](const devops::diagnostics::CiFinding& finding) {
-            return finding.code == "docker_image_pull_failed";
-        });
-    const auto has_network_finding = std::find_if(
-        docker_diagnosis.findings.begin(), docker_diagnosis.findings.end(),
-        [](const devops::diagnostics::CiFinding& finding) {
-            return finding.code == "network_failure";
-        });
+    const auto has_docker_finding =
+        std::find_if(docker_diagnosis.findings.begin(), docker_diagnosis.findings.end(),
+                     [](const devops::diagnostics::CiFinding& finding) {
+                         return finding.code == "docker_image_pull_failed";
+                     });
+    const auto has_network_finding =
+        std::find_if(docker_diagnosis.findings.begin(), docker_diagnosis.findings.end(),
+                     [](const devops::diagnostics::CiFinding& finding) {
+                         return finding.code == "network_failure";
+                     });
     Check(docker_diagnosis.status == devops::diagnostics::CiRunStatus::Failed &&
               docker_diagnosis.complete,
           "Docker pull evidence should produce a complete failed diagnosis");
@@ -372,20 +404,18 @@ int main(int argc, char* argv[]) {
          "cmake --build build", 2, false});
     const auto compiler_diagnosis = diagnosis_engine.Diagnose(compiler_diagnosis_request);
     Check(compiler_diagnosis.status == devops::diagnostics::CiRunStatus::Failed &&
-              std::any_of(compiler_diagnosis.findings.begin(),
-                          compiler_diagnosis.findings.end(),
+              std::any_of(compiler_diagnosis.findings.begin(), compiler_diagnosis.findings.end(),
                           [](const devops::diagnostics::CiFinding& finding) {
                               return finding.code == "compilation_failed";
                           }),
           "compiler errors should produce a compilation finding");
 
     devops::diagnostics::CiDiagnosisRequest dependency_diagnosis_request;
-    dependency_diagnosis_request.evidence.push_back(
-        {"cmake_output", "CMake Error: Could NOT find nlohmann_json", "cmake -S . -B build", 1,
-         false});
+    dependency_diagnosis_request.evidence.push_back({"cmake_output",
+                                                     "CMake Error: Could NOT find nlohmann_json",
+                                                     "cmake -S . -B build", 1, false});
     const auto dependency_diagnosis = diagnosis_engine.Diagnose(dependency_diagnosis_request);
-    Check(std::any_of(dependency_diagnosis.findings.begin(),
-                      dependency_diagnosis.findings.end(),
+    Check(std::any_of(dependency_diagnosis.findings.begin(), dependency_diagnosis.findings.end(),
                       [](const devops::diagnostics::CiFinding& finding) {
                           return finding.code == "missing_dependency";
                       }),
@@ -406,8 +436,7 @@ int main(int argc, char* argv[]) {
 
     devops::diagnostics::CiDiagnosisRequest passed_diagnosis_request;
     passed_diagnosis_request.evidence.push_back(
-        {"job_log", "100% tests passed, 0 tests failed out of 1\nJob succeeded", "", 0,
-         false});
+        {"job_log", "100% tests passed, 0 tests failed out of 1\nJob succeeded", "", 0, false});
     const auto passed_diagnosis = diagnosis_engine.Diagnose(passed_diagnosis_request);
     Check(passed_diagnosis.status == devops::diagnostics::CiRunStatus::Passed &&
               passed_diagnosis.complete && passed_diagnosis.findings.empty(),
@@ -421,14 +450,15 @@ int main(int argc, char* argv[]) {
               !unknown_failure_diagnosis.complete &&
               unknown_failure_diagnosis.findings.size() == 1 &&
               unknown_failure_diagnosis.findings.front().code == "unclassified_failure",
-          "unknown and truncated failures should request more evidence without claiming completeness");
+          "unknown and truncated failures should request more evidence without claiming "
+          "completeness");
 
     docker_diagnosis_request.max_findings = 1;
     const auto limited_diagnosis = diagnosis_engine.Diagnose(docker_diagnosis_request);
     Check(limited_diagnosis.findings.size() == 1,
           "CI diagnosis should respect the request finding limit");
-    const std::string formatted_diagnosis = devops::diagnostics::FormatCiDiagnosisReport(
-        docker_diagnosis, docker_diagnosis_request);
+    const std::string formatted_diagnosis =
+        devops::diagnostics::FormatCiDiagnosisReport(docker_diagnosis, docker_diagnosis_request);
     Check(formatted_diagnosis.find("=== CI Diagnosis ===") != std::string::npos &&
               formatted_diagnosis.find("docker_image_pull_failed") != std::string::npos &&
               formatted_diagnosis.find("Evidence: #1(job_log)") != std::string::npos,
@@ -457,6 +487,81 @@ int main(int argc, char* argv[]) {
               has_finding("platform_toolchain_mismatch"),
           "expanded CI rules should cover YAML, artifact, cache, disk, and platform failures");
 
+    devops::diagnostics::CiDiagnosisRequest target_failure_request;
+    target_failure_request.target.job_id = "314";
+    target_failure_request.observed_status = devops::diagnostics::CiRunStatus::Failed;
+    target_failure_request.evidence.push_back(
+        {"gitlab_job_trace",
+         "ninja: error: unknown target 'devops_ap'\nERROR: Job failed: exit status 1", "", 1,
+         false});
+    const auto target_failure_diagnosis = diagnosis_engine.Diagnose(target_failure_request);
+    Check(std::any_of(target_failure_diagnosis.findings.begin(),
+                      target_failure_diagnosis.findings.end(),
+                      [](const devops::diagnostics::CiFinding& finding) {
+                          return finding.code == "cmake_build_target_missing";
+                      }),
+          "unknown CMake targets should produce a deterministic diagnosis finding");
+
+    devops::diagnostics::CiRescueWorkspace rescue_workspace;
+    rescue_workspace.gitlab_ci_content =
+        "build_project:\n  script:\n    - cmake --build build --target devops_ap\n";
+    rescue_workspace.cmake_content = "add_executable(devops_app src/main.cpp)\n";
+    devops::diagnostics::CiRescuePlanner rescue_planner;
+    const auto rescue_plan = rescue_planner.CreatePlan(target_failure_request,
+                                                       target_failure_diagnosis, rescue_workspace);
+    Check(rescue_plan.repair.available && rescue_plan.repair.old_text == "devops_ap" &&
+              rescue_plan.repair.new_text == "devops_app" && rescue_plan.steps.size() == 3 &&
+              rescue_plan.steps[1].command == "cmake --build build-ci-rescue --target devops_app" &&
+              rescue_plan.repair.diff.find("-    - cmake --build build --target devops_ap") !=
+                  std::string::npos &&
+              rescue_plan.repair.diff.find("+    - cmake --build build --target devops_app") !=
+                  std::string::npos,
+          "CI rescue should propose one reviewable target fix and a CMake/CTest verification "
+          "plan");
+    Check(
+        devops::diagnostics::FormatCiRescuePlan(rescue_plan)
+                .find("ctest --test-dir build-ci-rescue --output-on-failure") != std::string::npos,
+        "formatted CI rescue plans should expose every command before approval");
+
+    devops::diagnostics::CiDiagnosisRequest make_target_failure_request;
+    make_target_failure_request.observed_status = devops::diagnostics::CiRunStatus::Failed;
+    make_target_failure_request.evidence.push_back(
+        {"gitlab_job_trace",
+         "make: *** No rule to make target `devops_test'.  Stop.\n"
+         "ERROR: Job failed: exit status 2",
+         "", 1, false});
+    const auto make_target_diagnosis = diagnosis_engine.Diagnose(make_target_failure_request);
+    devops::diagnostics::CiRescueWorkspace make_rescue_workspace;
+    make_rescue_workspace.gitlab_ci_content =
+        "test_project:\n  script:\n    - cmake --build build-test --target devops_test\n";
+    make_rescue_workspace.cmake_content = "add_executable(devops_tests tests/CoreTests.cpp)\n";
+    const auto make_rescue_plan = rescue_planner.CreatePlan(
+        make_target_failure_request, make_target_diagnosis, make_rescue_workspace);
+    Check(make_rescue_plan.repair.available && make_rescue_plan.repair.old_text == "devops_test" &&
+              make_rescue_plan.repair.new_text == "devops_tests",
+          "CI rescue should parse GNU Make's backtick/apostrophe target quoting");
+
+    auto ambiguous_rescue_workspace = rescue_workspace;
+    ambiguous_rescue_workspace.cmake_content =
+        "add_custom_target(devops_app)\nadd_custom_target(devops_at)\n";
+    const auto ambiguous_rescue_plan = rescue_planner.CreatePlan(
+        target_failure_request, target_failure_diagnosis, ambiguous_rescue_workspace);
+    Check(!ambiguous_rescue_plan.repair.available,
+          "CI rescue should not guess when multiple CMake targets are equally close");
+
+    auto repeated_rescue_workspace = rescue_workspace;
+    repeated_rescue_workspace.gitlab_ci_content +=
+        "deploy_local:\n  script:\n    - cmake --build build --target devops_ap\n";
+    const auto repeated_rescue_plan = rescue_planner.CreatePlan(
+        target_failure_request, target_failure_diagnosis, repeated_rescue_workspace);
+    Check(!repeated_rescue_plan.repair.available,
+          "CI rescue should not auto-edit a target name that appears more than once");
+
+    const auto infrastructure_rescue_plan =
+        rescue_planner.CreatePlan(docker_diagnosis_request, docker_diagnosis, rescue_workspace);
+    Check(!infrastructure_rescue_plan.repair.available && infrastructure_rescue_plan.steps.empty(),
+          "CI rescue should not run local build commands for infrastructure-only failures");
+
     auto gitlab_http = std::make_shared<FakeHttpClient>();
     gitlab_http->get_responses = {
         {true, false, 200,
@@ -474,6 +579,22 @@ int main(int argc, char* argv[]) {
     devops::diagnostics::GitLabCiEvidenceCollector gitlab_collector(gitlab_config, gitlab_http);
     Check(gitlab_collector.ValidateConfiguration().empty(),
           "GitLab evidence collector should accept complete explicit configuration");
+
+    auto failed_jobs_http = std::make_shared<FakeHttpClient>();
+    failed_jobs_http->get_responses = {
+        {true, false, 200,
+         R"json([{"id":99,"status":"failed","ref":"feature/red","allow_failure":true},{"id":98,"status":"failed","ref":"other","allow_failure":false},{"id":97,"name":"test_project","stage":"test","status":"failed","ref":"feature/red","allow_failure":false,"pipeline":{"id":71},"web_url":"https://gitlab.example/jobs/97"}])json",
+         ""},
+    };
+    devops::diagnostics::GitLabCiEvidenceCollector failed_jobs_collector(gitlab_config,
+                                                                         failed_jobs_http);
+    const auto latest_failed_job = failed_jobs_collector.FindLatestFailedJob({"feature/red", 20});
+    Check(latest_failed_job.success && latest_failed_job.job.job_id == "97" &&
+              latest_failed_job.job.name == "test_project" &&
+              latest_failed_job.job.pipeline_id == "71" &&
+              failed_jobs_http->last_url.find("scope%5B%5D=failed") != std::string::npos,
+          "CI rescue discovery should skip allowed failures and select the latest failed job on "
+          "the requested branch");
     const auto gitlab_evidence = gitlab_collector.Collect({"42", 1024});
     Check(gitlab_evidence.success &&
               gitlab_evidence.diagnosis_request.target.provider ==
@@ -549,9 +670,81 @@ int main(int argc, char* argv[]) {
     Check(!missing_gitlab_ci_argument.success &&
               missing_gitlab_ci_argument.error == "Usage: ci diagnose gitlab <job-id>",
           "GitLab CI diagnosis should reject a missing job ID with usage guidance");
+    const auto missing_ci_rescue_argument = dispatcher.Execute("ci rescue");
+    Check(!missing_ci_rescue_argument.success &&
+              missing_ci_rescue_argument.error.find("ci rescue latest") != std::string::npos,
+          "CI rescue should reject a missing target with usage guidance");
+    const auto invalid_ci_rescue_argument = dispatcher.Execute("ci rescue unknown");
+    Check(!invalid_ci_rescue_argument.success &&
+              invalid_ci_rescue_argument.error.find("ci rescue gitlab") != std::string::npos,
+          "CI rescue should reject unsupported selectors before making a request");
+
+    fs::create_directories("ci-rescue-fixture", error_code);
+    {
+        std::ofstream cmake_file("ci-rescue-fixture/CMakeLists.txt");
+        cmake_file << "cmake_minimum_required(VERSION 3.16)\n"
+                   << "project(CiRescueFixture NONE)\n"
+                   << "add_custom_target(devops_app)\n"
+                   << "enable_testing()\n";
+    }
+    {
+        std::ofstream ci_file("ci-rescue-fixture/.gitlab-ci.yml");
+        ci_file << "build_project:\n"
+                << "  script:\n"
+                << "    - cmake --build build --target devops_ap\n";
+    }
+    auto rescue_http = std::make_shared<FakeHttpClient>();
+    rescue_http->get_responses = {
+        {true, false, 200,
+         R"json([{"id":501,"name":"build_project","stage":"build","status":"failed","ref":"feature/red","allow_failure":false,"pipeline":{"id":601},"web_url":"https://gitlab.example/jobs/501"}])json",
+         ""},
+        {true, false, 200,
+         R"json({"id":501,"name":"build_project","status":"failed","ref":"feature/red","commit":{"id":"deadbeef"},"pipeline":{"id":601},"web_url":"https://gitlab.example/jobs/501"})json",
+         ""},
+        {true, false, 200,
+         "ninja: error: unknown target 'devops_ap'\nERROR: Job failed: exit status 1\n", ""},
+        {true, false, 200,
+         R"json({"id":601,"status":"failed","web_url":"https://gitlab.example/pipelines/601"})json",
+         ""},
+    };
+    SetTestEnvironment("GITLAB_API_URL", "https://gitlab.example/api/v4");
+    SetTestEnvironment("GITLAB_PROJECT_ID", "group/project");
+    SetTestEnvironment("GITLAB_TOKEN", "test-token");
+    devops::tools::ToolDispatcher rescue_dispatcher(rescue_http);
+    const auto rescue_cd = rescue_dispatcher.Execute("shell cd ci-rescue-fixture");
+    Check(rescue_cd.success, "CI rescue integration fixture should become the shell workspace");
+    const auto rescue_read_permission = rescue_dispatcher.Execute("ci rescue latest feature/red");
+    Check(rescue_read_permission.need_permission && rescue_http->get_calls == 0 &&
+              rescue_read_permission.permission_request.action == "gitlab_ci_read",
+          "CI rescue should require GitLab read approval before making network requests");
+    const auto rescue_apply_permission =
+        rescue_dispatcher.Execute("ci rescue latest feature/red", true);
+    Check(rescue_apply_permission.need_permission && rescue_http->get_calls == 4 &&
+              rescue_apply_permission.permission_request.action == "ci_rescue_apply" &&
+              rescue_apply_permission.permission_request.risk_level ==
+                  devops::permission::RiskLevel::High &&
+              rescue_apply_permission.proposed_diff.find("devops_ap") != std::string::npos &&
+              rescue_apply_permission.proposed_diff.find("devops_app") != std::string::npos,
+          "CI rescue should discover, diagnose, and show a repair diff before local execution");
+    const auto completed_rescue = rescue_dispatcher.Execute("ci rescue latest feature/red", true);
+    Check(completed_rescue.success && completed_rescue.has_tool_execution &&
+              completed_rescue.tool_name == "CiRescueController" &&
+              completed_rescue.output.find("[fixed]") != std::string::npos &&
+              completed_rescue.output.find("Status: passed") != std::string::npos &&
+              ReadTextFile("ci-rescue-fixture/.gitlab-ci.yml").find("devops_app") !=
+                  std::string::npos,
+          "approved CI rescue should apply the reviewed repair and pass local verification");
+    const auto completed_rescue_diff = rescue_dispatcher.Execute("diff");
+    Check(completed_rescue_diff.success &&
+              completed_rescue_diff.output.find("devops_app") != std::string::npos,
+          "CI rescue repairs should remain available through the normal diff command");
+    ClearTestEnvironment("GITLAB_API_URL");
+    ClearTestEnvironment("GITLAB_PROJECT_ID");
+    ClearTestEnvironment("GITLAB_TOKEN");
+    fs::remove_all("ci-rescue-fixture", error_code);
     const auto missing_ci_log = dispatcher.Execute("ci diagnose missing-ci-job.log");
-    Check(!missing_ci_log.success && missing_ci_log.error.find("File does not exist") !=
-                                         std::string::npos,
+    Check(!missing_ci_log.success &&
+              missing_ci_log.error.find("File does not exist") != std::string::npos,
           "ci diagnose should report an unreadable evidence file");
     fs::remove("ci-job.log", error_code);
 
@@ -674,19 +867,16 @@ int main(int argc, char* argv[]) {
     Check(context_manager.GetMessages().empty(), "missing context file should load as empty");
     Check(context_manager.AddUserInput("read README.md", "task-1"),
           "context should report a successful user message save");
-    Check(context_manager.AddAgentOutput("FileReadTool read: README.md", "task-1",
-                                         "tool_result"),
+    Check(context_manager.AddAgentOutput("FileReadTool read: README.md", "task-1", "tool_result"),
           "context should report a successful agent message save");
     Check(context_manager.AddUserInput("shell pwd", "task-2"),
           "context should save a second user message");
-    Check(context_manager.AddAgentOutput("C:/Users/chuib/Desktop/gittest/DevOps", "task-2",
-                                         "text"),
+    Check(context_manager.AddAgentOutput("C:/Users/chuib/Desktop/gittest/DevOps", "task-2", "text"),
           "context should save a second agent message");
     Check(!fs::exists("data/context-test.json.tmp"),
           "successful context saves should not leave a temporary file");
 
-    const auto context_document =
-        nlohmann::json::parse(ReadTextFile("data/context-test.json"));
+    const auto context_document = nlohmann::json::parse(ReadTextFile("data/context-test.json"));
     Check(context_document.value("version", 0) == 1,
           "context JSON should include schema version 1");
     Check(context_document.value("conversation_id", std::string()) == "default",
@@ -739,8 +929,7 @@ int main(int argc, char* argv[]) {
         std::ofstream corrupt_context("data/context-test-corrupt.json");
         corrupt_context << "{ this is not valid JSON";
     }
-    const std::string corrupt_context_content =
-        ReadTextFile("data/context-test-corrupt.json");
+    const std::string corrupt_context_content = ReadTextFile("data/context-test-corrupt.json");
     devops::context::ContextManager corrupt_context("data/context-test-corrupt.json");
     Check(corrupt_context.GetMessages().empty(), "corrupt context should fall back to empty");
     Check(!corrupt_context.GetLastError().empty(), "corrupt context should report an error");
@@ -780,7 +969,7 @@ int main(int argc, char* argv[]) {
     byte_limits.max_tasks = 10;
     byte_limits.max_content_bytes = 20;
     devops::context::ContextManager byte_limited_context("data/context-byte-limited.json",
-                                                          byte_limits);
+                                                         byte_limits);
     Check(byte_limited_context.AddUserInput("1234567890", "task-1"),
           "byte limited context should save the first task");
     Check(byte_limited_context.AddUserInput("abcdefghijk", "task-2"),
@@ -793,7 +982,7 @@ int main(int argc, char* argv[]) {
     oversized_limits.max_tasks = 0;
     oversized_limits.max_content_bytes = 5;
     devops::context::ContextManager oversized_context("data/context-oversized.json",
-                                                       oversized_limits);
+                                                      oversized_limits);
     Check(oversized_context.AddUserInput("latest oversized input", "task-latest"),
           "oversized latest task input should still be saved");
     Check(oversized_context.AddAgentOutput("latest oversized output", "task-latest"),
@@ -805,7 +994,7 @@ int main(int argc, char* argv[]) {
     empty_task_limits.max_tasks = 2;
     empty_task_limits.max_content_bytes = 1000;
     devops::context::ContextManager empty_task_context("data/context-empty-task.json",
-                                                        empty_task_limits);
+                                                       empty_task_limits);
     Check(empty_task_context.AddUserInput("first message without task id"),
           "context should save the first message without a task id");
     Check(empty_task_context.AddAgentOutput("second message without task id"),
@@ -846,7 +1035,7 @@ int main(int argc, char* argv[]) {
     }
 
     devops::context::ContextManager load_limited_context("data/context-load-limited.json",
-                                                          task_limits);
+                                                         task_limits);
     Check(load_limited_context.GetLastError().empty(),
           "loading and persisting trimmed context should succeed");
     Check(load_limited_context.GetMessages().size() == 2,
@@ -899,9 +1088,9 @@ int main(int argc, char* argv[]) {
 
     const auto multiline_write =
         dispatcher.Execute("write multiline-flow.txt first line\nsecond line");
-    Check(multiline_write.success &&
-              ReadTextFile("multiline-flow.txt") == "first line\nsecond line",
-          "write should preserve multiline content");
+    Check(
+        multiline_write.success && ReadTextFile("multiline-flow.txt") == "first line\nsecond line",
+        "write should preserve multiline content");
     fs::remove("multiline-flow.txt", error_code);
 
     const auto read_before = dispatcher.Execute("read flow.txt");
@@ -1192,18 +1381,18 @@ int main(int argc, char* argv[]) {
     devops::llm::DeepSeekClient deepseek_client(deepseek_config, deepseek_http_client);
 
     devops::llm::LlmRequest llm_request;
-    llm_request.messages.push_back({devops::llm::LlmRole::System,
-                                    "You are a coding assistant.", "", ""});
-    llm_request.messages.push_back({devops::llm::LlmRole::User,
-                                    "How do I build this project?", "", ""});
-    llm_request.tools.push_back({"read_file", "Read a local file.",
-                                 R"json({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})json"});
+    llm_request.messages.push_back(
+        {devops::llm::LlmRole::System, "You are a coding assistant.", "", ""});
+    llm_request.messages.push_back(
+        {devops::llm::LlmRole::User, "How do I build this project?", "", ""});
+    llm_request.tools.push_back(
+        {"read_file", "Read a local file.",
+         R"json({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})json"});
     const auto deepseek_response = deepseek_client.Complete(llm_request);
     Check(deepseek_response.success, "DeepSeek client should parse a successful completion");
     Check(deepseek_response.content.find("CMake") != std::string::npos,
           "DeepSeek client should return assistant content");
-    Check(deepseek_response.total_tokens == 19,
-          "DeepSeek client should return usage information");
+    Check(deepseek_response.total_tokens == 19, "DeepSeek client should return usage information");
     Check(deepseek_http_client->last_url == "https://deepseek.test/chat/completions",
           "DeepSeek client should use the configured endpoint");
     Check(deepseek_http_client->last_body.find("\"tool_choice\":\"auto\"") != std::string::npos,
@@ -1231,8 +1420,8 @@ int main(int argc, char* argv[]) {
           "DeepSeek client should preserve the requested tool name");
 
     devops::llm::LlmRequest tool_result_request = llm_request;
-    tool_result_request.messages.push_back({devops::llm::LlmRole::Assistant, "", "", "",
-                                            tool_call_response.tool_calls});
+    tool_result_request.messages.push_back(
+        {devops::llm::LlmRole::Assistant, "", "", "", tool_call_response.tool_calls});
     tool_result_request.messages.push_back(
         {devops::llm::LlmRole::Tool, "README content", "read_file", "call-read-1"});
     deepseek_http_client->response.body = R"json({
@@ -1252,8 +1441,9 @@ int main(int argc, char* argv[]) {
           "DeepSeek requests should include the matching tool call id");
 
     devops::llm::LlmRequest invalid_utf8_request = llm_request;
-    invalid_utf8_request.messages.push_back(
-        {devops::llm::LlmRole::Tool, std::string("shell output: \xFD"), "shell_command", "call-bad-utf8"});
+    invalid_utf8_request.messages.push_back({devops::llm::LlmRole::Tool,
+                                             std::string("shell output: \xFD"), "shell_command",
+                                             "call-bad-utf8"});
     const auto invalid_utf8_response = deepseek_client.Complete(invalid_utf8_request);
     Check(!invalid_utf8_response.success,
           "DeepSeek client should reject invalid UTF-8 instead of throwing");
@@ -1264,11 +1454,11 @@ int main(int argc, char* argv[]) {
     deepseek_timeout_response.retryable = true;
     deepseek_timeout_response.error = "HTTP request failed: Timeout was reached";
     retrying_deepseek_http_client->post_responses = {deepseek_timeout_response,
-                                                      deepseek_http_client->response};
+                                                     deepseek_http_client->response};
     devops::llm::DeepSeekConfig retrying_deepseek_config = deepseek_config;
     retrying_deepseek_config.retry_count = 1;
     devops::llm::DeepSeekClient retrying_deepseek_client(retrying_deepseek_config,
-                                                          retrying_deepseek_http_client);
+                                                         retrying_deepseek_http_client);
     const auto retrying_deepseek_response = retrying_deepseek_client.Complete(llm_request);
     Check(retrying_deepseek_response.success,
           "DeepSeek client should recover from a transient timeout");
@@ -1296,21 +1486,23 @@ int main(int argc, char* argv[]) {
           "AI agent should call the model again after executing a tool");
     if (!fake_agent_llm->requests.empty()) {
         const auto has_read_file = std::any_of(
-            fake_agent_llm->requests.front().tools.begin(), fake_agent_llm->requests.front().tools.end(),
+            fake_agent_llm->requests.front().tools.begin(),
+            fake_agent_llm->requests.front().tools.end(),
             [](const devops::llm::LlmToolDefinition& tool) { return tool.name == "read_file"; });
         const auto has_write_file = std::any_of(
-            fake_agent_llm->requests.front().tools.begin(), fake_agent_llm->requests.front().tools.end(),
+            fake_agent_llm->requests.front().tools.begin(),
+            fake_agent_llm->requests.front().tools.end(),
             [](const devops::llm::LlmToolDefinition& tool) { return tool.name == "write_file"; });
         Check(has_read_file && has_write_file,
               "AI agent should provide file tool schemas to the model");
-        const auto supports_general_questions = std::any_of(
-            fake_agent_llm->requests.front().messages.begin(),
-            fake_agent_llm->requests.front().messages.end(),
-            [](const devops::llm::LlmMessage& message) {
-                return message.role == devops::llm::LlmRole::System &&
-                       message.content.find("general questions") != std::string::npos &&
-                       message.content.find("weather") != std::string::npos;
-            });
+        const auto supports_general_questions =
+            std::any_of(fake_agent_llm->requests.front().messages.begin(),
+                        fake_agent_llm->requests.front().messages.end(),
+                        [](const devops::llm::LlmMessage& message) {
+                            return message.role == devops::llm::LlmRole::System &&
+                                   message.content.find("general questions") != std::string::npos &&
+                                   message.content.find("weather") != std::string::npos;
+                        });
         Check(supports_general_questions,
               "AI agent should explicitly support general and current-information questions");
     }
@@ -1325,9 +1517,8 @@ int main(int argc, char* argv[]) {
     for (int round = 1; round <= 9; ++round) {
         devops::llm::LlmResponse tool_response;
         tool_response.success = true;
-        tool_response.tool_calls.push_back(
-            {"call-long-read-" + std::to_string(round), "read_file",
-             R"json({"path":"flow.txt"})json"});
+        tool_response.tool_calls.push_back({"call-long-read-" + std::to_string(round), "read_file",
+                                            R"json({"path":"flow.txt"})json"});
         long_running_agent_llm->responses.push_back(tool_response);
     }
     devops::llm::LlmResponse long_running_final_response;
@@ -1366,9 +1557,7 @@ int main(int argc, char* argv[]) {
         const auto& follow_up = successful_search_llm->requests[1];
         const bool still_has_web_search = std::any_of(
             follow_up.tools.begin(), follow_up.tools.end(),
-            [](const devops::llm::LlmToolDefinition& tool) {
-                return tool.name == "web_search";
-            });
+            [](const devops::llm::LlmToolDefinition& tool) { return tool.name == "web_search"; });
         Check(!still_has_web_search,
               "successful web search should be closed before requesting the final answer");
         Check(follow_up.messages.back().content.find("Answer the user's question now") !=
@@ -1411,8 +1600,7 @@ int main(int argc, char* argv[]) {
     devops::llm::LlmResponse unavailable_weather_answer;
     unavailable_weather_answer.success = true;
     unavailable_weather_answer.content = "当前搜索 Provider 没有返回武汉天气数据。";
-    empty_weather_search_llm->responses = {first_empty_weather_search,
-                                           second_empty_weather_search,
+    empty_weather_search_llm->responses = {first_empty_weather_search, second_empty_weather_search,
                                            unavailable_weather_answer};
 
     devops::agent::Agent empty_weather_search_agent(empty_weather_search_llm);
@@ -1425,9 +1613,7 @@ int main(int argc, char* argv[]) {
         const auto& final_weather_request = empty_weather_search_llm->requests[2];
         const bool still_has_web_search = std::any_of(
             final_weather_request.tools.begin(), final_weather_request.tools.end(),
-            [](const devops::llm::LlmToolDefinition& tool) {
-                return tool.name == "web_search";
-            });
+            [](const devops::llm::LlmToolDefinition& tool) { return tool.name == "web_search"; });
         Check(!still_has_web_search,
               "web search should close after two empty attempts instead of looping");
         Check(final_weather_request.messages.back().content.find(
@@ -1456,7 +1642,8 @@ int main(int argc, char* argv[]) {
     Check(large_output_task.status == TaskStatus::Done,
           "AI agent should complete after reading a large tool result");
     if (large_output_llm->requests.size() == 2) {
-        const std::string& returned_tool_output = large_output_llm->requests[1].messages.back().content;
+        const std::string& returned_tool_output =
+            large_output_llm->requests[1].messages.back().content;
         Check(returned_tool_output.size() <= 8000 &&
                   returned_tool_output.find("Tool output truncated") != std::string::npos,
               "AI agent should cap oversized tool results before sending them to the model");
@@ -1479,8 +1666,8 @@ int main(int argc, char* argv[]) {
     devops::llm::LlmResponse verified_final_response;
     verified_final_response.success = true;
     verified_final_response.content = "I updated the file after verifying its current content.";
-    guarded_mutation_llm->responses = {
-        unverified_response, verify_file_response, update_file_response, verified_final_response};
+    guarded_mutation_llm->responses = {unverified_response, verify_file_response,
+                                       update_file_response, verified_final_response};
 
     devops::agent::Agent guarded_mutation_agent(guarded_mutation_llm);
     auto guarded_mutation_task =
@@ -1491,8 +1678,7 @@ int main(int argc, char* argv[]) {
     guarded_mutation_task = guarded_mutation_agent.RunTask(guarded_mutation_task, true);
     Check(guarded_mutation_task.status == TaskStatus::Done,
           "mutation tasks should complete after the model updates the current file state");
-    Check(guarded_mutation_task.result ==
-              "I updated the file after verifying its current content.",
+    Check(guarded_mutation_task.result == "I updated the file after verifying its current content.",
           "mutation tasks should not accept an unverified first response");
     Check(guarded_mutation_llm->requests.size() == 4,
           "mutation tasks should inspect and update the file after an unverified model response");
@@ -1513,9 +1699,9 @@ int main(int argc, char* argv[]) {
     read_only_mutation_task = read_only_mutation_agent.RunTask(read_only_mutation_task);
     Check(read_only_mutation_task.status == TaskStatus::Done,
           "verified no-op file content changes should complete without writing");
-    Check(read_only_mutation_task.result ==
-              "The file already has final value; no change is needed.",
-          "read-only inspection should allow an explicit no-change response");
+    Check(
+        read_only_mutation_task.result == "The file already has final value; no change is needed.",
+        "read-only inspection should allow an explicit no-change response");
     Check(read_only_mutation_llm->requests.size() == 2,
           "verified no-op file content changes should not request a write tool call");
 
@@ -1531,7 +1717,7 @@ int main(int argc, char* argv[]) {
     repeated_unconfirmed_change_response.success = true;
     repeated_unconfirmed_change_response.content = "The file was updated.";
     unconfirmed_change_llm->responses = {unconfirmed_read_response, unconfirmed_change_response,
-                                          repeated_unconfirmed_change_response};
+                                         repeated_unconfirmed_change_response};
 
     devops::agent::Agent unconfirmed_change_agent(unconfirmed_change_llm);
     auto unconfirmed_change_task =
@@ -1672,8 +1858,12 @@ int main(int argc, char* argv[]) {
     chinese_change_llm->responses = {chinese_change_claim, chinese_change_claim};
 
     devops::agent::Agent chinese_change_agent(chinese_change_llm);
+<<<<<<< HEAD
     auto chinese_change_task =
         chinese_change_agent.CreateTask("把后序遍历改成中序遍历呢");
+=======
+    auto chinese_change_task = chinese_change_agent.CreateTask("把后序遍历改成中序遍历呢");
+>>>>>>> 36980b62681c4c3623ce44b24a9a336ed573b033
     chinese_change_task = chinese_change_agent.RunTask(chinese_change_task);
     Check(chinese_change_task.status == TaskStatus::Failed,
           "Chinese change requests should require a successful mutation tool call");
@@ -1731,7 +1921,11 @@ int main(int argc, char* argv[]) {
     crlf_edit_task = crlf_edit_agent.RunTask(crlf_edit_task, true);
     Check(crlf_edit_task.status == TaskStatus::Done,
           "AI edits should match LF tool arguments against CRLF files");
+<<<<<<< HEAD
     Check(ReadTextFile("ai-edit-crlf.txt") == "updated line\nnext line\n",
+=======
+    Check(ReadBinaryFile("ai-edit-crlf.txt") == "updated line\r\nnext line\r\n",
+>>>>>>> 36980b62681c4c3623ce44b24a9a336ed573b033
           "AI CRLF edits should preserve the replacement text");
     fs::remove("ai-edit-crlf.txt", error_code);
 

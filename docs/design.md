@@ -159,6 +159,28 @@ ci diagnose gitlab <job-id>
 `CiDiagnosisRequest`，不读取文件、不访问网络、不修改 Pipeline。Trace 或 Pipeline 元数据
 读取失败时，采集器仍保留可用证据并把报告标记为不完整，避免把不充分的判断伪装成结论。
 
+### Red2Green CI Rescue
+
+CI Rescue 复用相同的证据采集和诊断引擎，并增加无副作用的计划层：
+
+```text
+ci rescue latest [branch]
+  -> PermissionManager(gitlab_ci_read)
+  -> GitLabCiEvidenceCollector::FindLatestFailedJob
+  -> GitLabCiEvidenceCollector::Collect
+  -> RuleBasedCiDiagnosisEngine
+  -> CiRescuePlanner
+  -> PermissionManager(ci_rescue_apply) + proposed Diff
+  -> FileEditTool（可选）-> ShellTool(CMake/CTest)
+  -> Red2Green verification report
+```
+
+`CiRescuePlanner` 只消费 `CiDiagnosisReport` 与 `CiRescueWorkspace` 快照。当前唯一的自动修复
+recipe 是 CMake 目标名拼写错误：只有在日志目标与唯一真实目标高度接近、错误名称在
+`.gitlab-ci.yml` 中只出现一次时才生成替换 Diff。Controller 在第二次确认前不得写文件或
+运行复现命令；确认后也不提交、不推送。Runner/tag、网络等基础设施故障不会触发本地构建，
+避免把不可复现的远程问题误报为代码修复成功。
+
 ### Storage
 
 初期建议使用 JSON。
@@ -220,5 +242,5 @@ data/
 | MCP | stdio 工具发现、调用和权限检查已运行 | 扩展更多 MCP Server 配置 |
 | Web | Mock 与百炼 Provider 已运行；百炼负责真实搜索 | 增加缓存与重试策略 |
 | AI | `Agent` 已接入 `LlmClient`/DeepSeek；自然语言任务没有固定全局轮数上限，Web Search 通过有效结果/空结果收敛策略防止循环 | 扩展工具覆盖和模型 Provider，同时保持 `ToolDispatcher`/`PermissionManager` 风险控制 |
-| CI Diagnosis | `ci diagnose <log>` 支持离线日志；`ci diagnose gitlab <job-id>` 可在确认后采集 GitLab Job/Pipeline/Trace，并输出证据化报告 | 接入 GitLab 项目/分支最近失败 Job 发现和本地复现命令生成 |
+| CI Diagnosis | 离线与 GitLab 证据化诊断已运行；`ci rescue latest [branch]` 可发现最近失败 Job、审核确定性 Diff 并本地验证 | 扩展更多窄而可靠的修复 recipe 与救援记录回放 |
 | Permission | 已统一拦截工具风险 | 不让 Skill/MCP 绕过 |
