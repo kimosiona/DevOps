@@ -3,6 +3,7 @@
 #include <curl/curl.h>
 
 #include <cstddef>
+#include <cctype>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -15,6 +16,10 @@ constexpr std::size_t kMaxResponseBytes = 2 * 1024 * 1024;
 struct WriteContext {
     std::string body;
     bool exceeded_limit = false;
+};
+
+struct HeaderContext {
+    std::vector<std::string> headers;
 };
 
 CURLcode EnsureCurlInitialized() {
@@ -58,6 +63,24 @@ std::size_t WriteCallback(char* data, std::size_t size, std::size_t count, void*
     return byte_count;
 }
 
+std::size_t HeaderCallback(char* data, std::size_t size, std::size_t count, void* user_data) {
+    auto* context = static_cast<HeaderContext*>(user_data);
+    if (size != 0 && count > std::numeric_limits<std::size_t>::max() / size) {
+        return 0;
+    }
+
+    const std::size_t byte_count = size * count;
+    std::string header(data, byte_count);
+    while (!header.empty() && (header.back() == '\r' || header.back() == '\n')) {
+        header.pop_back();
+    }
+
+    if (!header.empty()) {
+        context->headers.push_back(std::move(header));
+    }
+    return byte_count;
+}
+
 HttpResponse PerformRequest(const std::string& url, const std::vector<std::string>& headers,
                             const std::string* request_body, long timeout_seconds) {
     HttpResponse response;
@@ -90,11 +113,14 @@ HttpResponse PerformRequest(const std::string& url, const std::vector<std::strin
     }
 
     WriteContext write_context;
+    HeaderContext header_context;
 
     curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
     curl_easy_setopt(handle, CURLOPT_HTTPHEADER, header_list);
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, WriteCallback);
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &write_context);
+    curl_easy_setopt(handle, CURLOPT_HEADERFUNCTION, HeaderCallback);
+    curl_easy_setopt(handle, CURLOPT_HEADERDATA, &header_context);
 
     if (request_body != nullptr) {
         curl_easy_setopt(handle, CURLOPT_POST, 1L);
@@ -130,6 +156,7 @@ HttpResponse PerformRequest(const std::string& url, const std::vector<std::strin
 
     response.transport_success = true;
     response.body = std::move(write_context.body);
+    response.response_headers = std::move(header_context.headers);
     return response;
 }
 

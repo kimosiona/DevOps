@@ -10,6 +10,7 @@ struct HttpResponse {
     long status_code = 0;
     std::string body;
     std::string error;
+    std::vector<std::string> response_headers;
 };
 
 class HttpClient {
