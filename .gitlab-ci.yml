@@ -36,7 +36,7 @@ test_project:
       artifacts: false
   script:
     - cmake -S . -B build-test
-    - cmake --build build-test --target devops_tests
+    - cmake --build build-test --target devops_tes
     - ctest --test-dir build-test --output-on-failure
 
 deploy_local:
@@ -52,7 +52,7 @@ deploy_local:
     # The GitLab coordinator on this project intermittently returns 403 for
     # artifact downloads even though the shell runner itself is authenticated.
     - cmake -S . -B build-deploy
-    - cmake --build build-deploy --target devops_a
+    - cmake --build build-deploy --target devops_app
     - chmod +x build-deploy/devops_app scripts/deploy-local.sh
     - scripts/deploy-local.sh build-deploy/devops_app "/tmp/devops_app/${CI_PROJECT_PATH_SLUG}" "${CI_COMMIT_SHA}"
   rules:
