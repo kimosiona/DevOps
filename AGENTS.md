@@ -1,159 +1,137 @@
 # AGENTS.md
 
-Read this file before changing the repository. It is the handoff note for
-human contributors and future Codex conversations.
+Read this file before changing the repository. It defines the final project
+baseline, stable architecture, validation commands, and maintenance rules for
+human contributors and future coding agents.
 
-## Project Identity
+## Project Status
 
-This is the Wuhan University summer DevOps practice project **AI Coding
-Agent**. The product is a C++17 terminal TUI programming agent for local
-development work. Do not reinterpret it as a React, FastAPI, web CRUD, or
-generic backend project unless the user explicitly changes scope.
+AI Coding Agent is the final-delivery Wuhan University summer DevOps practice
+project. The CMake project version is `1.0.0`.
 
-The intended runtime flow is:
+The product is a C++17 terminal TUI programming agent for controlled local
+development work and GitLab CI diagnosis. Its scope is complete. Treat the
+existing features, public interfaces, command behavior, and CI workflow as
+frozen unless the user explicitly requests a change.
+
+Do not reinterpret the repository as a React, FastAPI, web CRUD, or generic
+backend project. Do not add frameworks, services, dependencies, or roadmap
+features merely to make the project look larger.
+
+## Product Definition
+
+The product combines two final feature tracks:
+
+1. **Controlled AI coding workflow**: natural-language tasks, structured tool
+   calls, permissions, Diff, history, context, Skills, MCP, Web Search, and the
+   multi-panel TUI Dashboard.
+2. **CI Diagnosis and Red2Green Rescue**: evidence-based analysis of local logs
+   or GitLab Jobs, followed by an approval-gated deterministic repair or local
+   reproduction and verification plan.
+
+The defining value is not simply access to an LLM. It is controlled execution
+with evidence, explicit permissions, reviewable Diff, history, and local/remote
+verification.
+
+## Stable Runtime Architecture
 
 ```text
-TuiApp -> Agent -> Task -> ToolDispatcher -> PermissionManager -> Tool
-                                  |
-                                  +-> SkillRegistry -> SkillExecutor -> ToolDispatcher
-                                  +-> McpClient
+TuiApp
+  -> Agent -> Task
+      -> LlmClient / DeepSeekClient
+      -> ToolDispatcher
+          -> PermissionManager -> File / Shell Tool
+          -> SkillRegistry -> SkillExecutor -> ToolDispatcher
+          -> WebSearchTool
+          -> McpClient
+      -> ToolResult -> Context / History / Logs -> TUI Dashboard
 ```
 
-## Snapshot: 2026-07-16
+The following boundaries are non-negotiable:
 
-`main` contains the complete basic AI Coding Agent loop and the repaired
-GitLab Build/Test/Deploy behavior. The practical baseline is beyond the
-original milestone document. Red2Green CI Rescue is merged into `main` and is
-available through the `ci rescue` commands described below.
+- Models may select structured tools but must not directly access files,
+  processes, or the network.
+- `ToolDispatcher` remains the shared command and tool-routing hub.
+- Risky shell operations, AI writes/edits, and non-read-only external calls go
+  through `PermissionManager` before side effects occur.
+- Skill executors return internal commands to `ToolDispatcher`; they do not
+  bypass permissions, logging, or task state.
+- CI diagnosis and rescue planning remain side-effect free. Evidence
+  collection, GitLab access, file changes, and shell execution stay in their
+  controllers/tools.
+- Tool results, failures, durations, Diff, and verification output must remain
+  visible and traceable.
 
-- Local file tools work: `read`, `write`, `edit`.
-- `write` and `edit` generate an in-memory unified diff; `diff` shows the
-  latest diff and `diff <path>` shows a particular file's diff during the
-  same app session.
-- Shell commands, per-session `shell cd <directory>`, `pwd`, `list`, and
-  `ls` are implemented. Dangerous operations still go through permission
-  evaluation and TUI confirmation.
-- History, `history <task-id>`, `history clear`, `replay`, `rerun`, context
-  display, and `context clear` are implemented.
-- The multi-panel TUI uses `TuiViewModel`, `TuiRenderer`, `TuiTheme`, and
-  `DiffRenderer`. `ViewStatus` and `plan_steps` are the current ViewModel
-  interface; do not reintroduce `ViewStepStatus`, `plan`, or string tool
-  status values.
-- Interactive input uses the built-in `LineEditor`. It accepts UTF-8 text,
-  removes complete UTF-8 characters on Backspace, and completes command names
-  with Tab without requiring an external readline/replxx package. `Enter`
-  submits the complete input buffer, `Ctrl+Enter` inserts a newline on Windows,
-  and `Ctrl+J` is the portable Linux/terminal fallback. `Esc` cancels the
-  current buffer; `Up` and `Down` recall submitted inputs; `Ctrl+C` remains the normal terminal interrupt.
-- Direct `write` commands and AI `write_file` calls preserve embedded newlines.
-  The complete multiline content reaches `FileWriteTool` instead of stopping
-  after the first line.
-- AI `edit_file` calls pass `path`, `old_text`, and `new_text` directly to
-  `ToolDispatcher::ExecuteEdit`; do not serialize structured edit arguments
-  through the user-facing `edit <path> <old> => <new>` command syntax.
-- Portable archives are produced through `scripts/package.sh`/CPack. Installed
-  binaries resolve `config/*.json` relative to the package, accept
-  `--project <directory>`, and keep history, context, and logs in the platform
-  user-state directory. `--doctor` verifies the resolved paths.
-- Skills load from `config/skills.json`. Enabled demo Skills include
-  `file_summary`, `shell_command`, `web_search`, `build_project`, and
-  `run_tests`. Skill executors return internal commands to `ToolDispatcher`,
-  so permission, logging, and task-result handling are shared with direct
-  commands.
-- Web Search is implemented as a tool plus `builtin:web_search` executor.
-  It uses the mock provider by default; the Bailian provider is optional.
-- MCP is implemented through `McpClient`, JSON-RPC/stdin and Streamable HTTP
-  transport helpers, and `config/mcp_servers.json`. `mcp servers`, `mcp tools`,
-  and `mcp call <server.tool> [arguments]` are supported. Ordinary LLM tasks
-  use only local demo tools and tools already discovered in the current
-  session; run `mcp tools` explicitly before expecting an external MCP tool to
-  appear in the LLM tool list.
-- Natural-language tasks use `LlmClient` and `DeepSeekClient`. The model can
-  call file, shell, list, working-directory, and Web Search tools, and the
-  results are returned to the model without a fixed global round limit. Web
-  Search closes after one usable result or two empty attempts so the model
-  must synthesize an answer instead of endlessly rewriting the query.
-- AI-originated shell calls use `PermissionManager`: safe commands such as
-  `ls` are auto-approved, while dangerous commands remain high risk. AI file
-  writes and edits still require explicit confirmation.
-- DeepSeek requests default to a 45-second timeout and one retry, configurable
-  with `DEEPSEEK_TIMEOUT_SECONDS` and `DEEPSEEK_RETRIES`. Oversized individual
-  tool results are truncated before being sent back to the model.
-- GitLab CI uses the project macOS shell runner tagged `mac-shell` and runs
-  formatting, CMake configure, build, and CTest. In the current baseline,
-  `deploy_local` rebuilds `devops_app` in `build-deploy` after tests rather
-  than downloading a build artifact: this avoids the GitLab artifact-download
-  403 seen on the local runner.
-- On this GitLab instance, a source-branch commit can create both a passing
-  branch pipeline and a duplicate `merge_request_event` pipeline that reports
-  a CI configuration error. The checked-in CI configuration explicitly skips
-  the latter; the source-branch pipeline remains the Merge Request's single
-  build/test check, and a post-merge `main` pipeline still runs automatically.
-- `ci diagnose <job-log-file>` reads evidence through `ToolDispatcher` and
-  `PermissionManager`, then uses the side-effect-free
-  `RuleBasedCiDiagnosisEngine`. Initial findings cover Docker image pulls,
-  runner/tag pending jobs, network failures, dependencies, CMake, compilation,
-  and CTest. The TUI renders a concise CI diagnosis panel plus the full report.
-- `ci rescue latest [branch]` discovers the latest non-allowed failed GitLab
-  Job, reuses the same collector and diagnosis engine, then asks for a second
-  permission before applying any deterministic repair or running its local
-  CMake/CTest reproduction plan. `ci rescue gitlab <job-id>` supports an
-  explicit Job. The current automatic repair recipe only corrects a unique,
-  high-confidence CMake target-name typo in `.gitlab-ci.yml`; it never commits
-  or pushes.
+## Repository Layout
 
-The product differentiation is organized around two feature tracks:
+```text
+config/       Permissions, Skills, and MCP server configuration
+deploy/       Jenkins Pipeline and Ansible deployment files
+docs/         Requirements, design, workflow, API, logging, and UML documents
+include/      Public C++ headers and stable contracts
+scripts/      Build, test, format, deploy, and packaging scripts
+src/          Application implementation
+tests/        Core tests and the MCP fixture server
+.gitlab-ci.yml
+CMakeLists.txt
+README.md
+```
 
-1. **TUI Dashboard**: an execution cockpit for plans, conversation, tool
-   timeline, Diff, permissions, runtime/context information, and CI findings.
-2. **CI Diagnosis and Rescue**: evidence-based GitLab/build/test failure
-   analysis plus an approval-gated path from a failed Job to a verified local
-   repair.
+The build uses the normal CMake entry point. `vcpkg.json` declares `curl` and
+`nlohmann-json` for environments that use vcpkg, especially Windows; it does
+not replace the standard CMake commands.
 
-Both tracks have shared contracts. Implementations must start from
-`include/tui/TuiDashboard.h`, `include/diagnostics/CiDiagnosis.h`, and
-`include/diagnostics/CiRescue.h`; change those contracts deliberately and
-coordinate before changing field meanings.
+## Start Every Task Here
 
-This snapshot is a starting point, not a reason to assume the current branch
-is `main`: always inspect Git state first.
-
-## First Checks
-
-Run these from the repository root before editing:
+Run from the repository root:
 
 ```bash
 git status --short --branch
 git log --oneline --decorate -6
 ```
 
-Do not overwrite unrelated local changes. If Git reports a merge or rebase in
-progress, finish or explicitly abort that operation before starting new work.
+Never assume the current branch is `main`. Preserve unrelated modified and
+untracked files. If Git reports a merge or rebase in progress, resolve or
+explicitly abort that state before editing. Do not use destructive Git or file
+commands without explicit user authorization.
 
-For a branch that is behind `origin/main`, prefer an explicit merge that is
-easy to inspect:
+When synchronizing an older branch, prefer an inspectable merge:
 
 ```bash
 git fetch origin
 git merge origin/main
 ```
 
-Avoid repeatedly clicking VS Code "Sync Changes" while conflicts are being
-resolved: its configured pull behavior can start a rebase unexpectedly.
+Avoid repeatedly using editor “Sync Changes” actions while resolving conflicts;
+the configured pull behavior may start an unexpected rebase.
 
 ## Build, Test, and Run
 
-The project requires CMake, a C++17 compiler, libcurl, and the CMake package
-`nlohmann_json`.
+Required dependencies:
+
+- CMake 3.16+
+- A C++17 compiler
+- libcurl
+- nlohmann/json
+
+Canonical validation path:
 
 ```bash
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
-./build/devops_app
+./build/devops_app --version
+./build/devops_app --doctor
 ```
 
-Equivalent helper scripts are available:
+Run the application with either the current directory or an explicit project:
+
+```bash
+./build/devops_app
+./build/devops_app --project /path/to/project
+```
+
+Equivalent scripts:
 
 ```bash
 ./scripts/build.sh
@@ -162,35 +140,113 @@ Equivalent helper scripts are available:
 ./scripts/package.sh
 ```
 
-`CMakeLists.txt` must list every new `.cpp` file. In particular,
-`src/tui/DiffRenderer.cpp` and `src/tui/TuiRenderer.cpp` are both required for
-the current TUI/Diff implementation.
+The project uses the Google-based `.clang-format`. Check changed C++ files with:
 
-## GitLab CI/CD Baseline
+```bash
+./scripts/format.sh --check
+```
 
-The project pipeline is intentionally:
+Do not hide a focused functional change inside a repository-wide formatting
+commit.
+
+## Final Runtime Behavior
+
+### TUI and input
+
+- `LineEditor` supports UTF-8 input, complete-character Backspace, command-name
+  Tab completion, submitted-input history, and multiline input.
+- `Enter` submits the buffer. `Ctrl+Enter` inserts a newline on Windows;
+  `Ctrl+J` is the portable terminal fallback. `Esc` cancels input and `Ctrl+C`
+  remains the terminal interrupt.
+- `TerminalDashboard`, `TuiRenderer`, `TuiTheme`, and `DiffRenderer` render
+  plans, output, tool calls, Diff, permissions, runtime state, and CI findings.
+- `TuiDashboard` rendering is presentation-only. It must not call the Agent,
+  tools, shell, files, or network.
+
+### Commands and tools
+
+- File commands: `read`, `write`, `edit`, `diff`.
+- Shell and navigation: `shell`, `shell cd`, `pwd`, `list`, `ls`.
+- State: `history`, `history <task-id>`, `history clear`, `replay`, `rerun`,
+  `context`, `context clear`.
+- Extensions: `skills`, `skill`, `web search`, `mcp servers`, `mcp tools`,
+  `mcp call`.
+- CI: `ci diagnose <log>`, `ci diagnose gitlab <job-id>`,
+  `ci rescue latest [branch]`, and `ci rescue gitlab <job-id>`.
+
+Direct writes and AI `write_file` calls preserve embedded newlines. AI
+`edit_file` calls pass `path`, `old_text`, and `new_text` as structured values;
+do not serialize them through the user-facing
+`edit <path> <old> => <new>` syntax.
+
+Diff state is intentionally in memory and lasts only for the current process.
+History, context, and logs use the platform user-state directory.
+
+### LLM, Web Search, Skills, and MCP
+
+- Natural-language tasks use `LlmClient` and `DeepSeekClient`. Fixed commands
+  remain local and do not call the model.
+- DeepSeek defaults to a 45-second timeout and one retry. Individual tool
+  results are truncated before they are returned to the model.
+- Web Search uses the deterministic Mock Provider by default. Bailian is an
+  optional network Provider.
+- Enabled Skills are loaded from `config/skills.json` and currently include
+  `file_summary`, `shell_command`, `web_search`, `build_project`, and
+  `run_tests`.
+- MCP supports mock, stdio, and Streamable HTTP transports. The local `demo`
+  server is the reliable offline path.
+- External MCP tools are not discovered during ordinary startup. Run
+  `mcp tools` explicitly before expecting them in the current LLM tool list.
+
+## Configuration and Secrets
+
+Runtime configuration files:
+
+- `config/permissions.json`
+- `config/skills.json`
+- `config/mcp_servers.json`
+
+Installed packages resolve these files relative to the executable/package.
+`--doctor` reports the executable, project, config, and state paths and verifies
+the required files.
+
+Never commit real API keys, GitLab tokens, MCP authorization headers, or user
+state. Supported secret-bearing environment variables include:
+
+- `DEEPSEEK_API_KEY`
+- `DASHSCOPE_API_KEY`
+- `GITLAB_TOKEN`
+
+Path overrides are `DEVOPS_AGENT_CONFIG_DIR` and
+`DEVOPS_AGENT_STATE_DIR`. Provider and timeout variables are documented in
+`README.md`.
+
+## GitLab CI/CD Contract
+
+The final pipeline is:
 
 ```text
 build_project -> test_project -> deploy_local
 ```
 
-- `build_project` compiles the project. `test_project` rebuilds only the test
-  target in `build-test` and runs CTest. Neither job needs an artifact from the
-  other job.
-- `deploy_local` needs successful `test_project`, then configures and builds
-  `devops_app` in `build-deploy` before calling `scripts/deploy-local.sh`.
-  Do not reintroduce `needs: { job: build_project, artifacts: true }` unless
-  artifact authorization has been verified: the project runner received a
-  coordinator `403 Forbidden` before the deploy script could start.
-- Default-branch and tag pipelines deploy automatically. Other branch
-  pipelines expose deploy as an allowed-failure manual job, so a green feature
-  branch pipeline normally shows deploy as skipped.
-- `.gitlab-ci.yml` suppresses `merge_request_event` pipelines. This is
-  deliberate for the current GitLab instance: the ordinary branch pipeline
-  already validates the same source SHA, while the extra MR pipeline was
-  rejected as a CI configuration error.
+- The project macOS Shell Runner uses the `mac-shell` tag.
+- `build_project` runs the format check, CMake configure, and full build in
+  `build`.
+- `test_project` configures `build-test`, builds `devops_tests`, and runs CTest.
+- `deploy_local` waits for tests, rebuilds `devops_app` in `build-deploy`, and
+  calls `scripts/deploy-local.sh`.
+- Jobs do not exchange build artifacts. Do not reintroduce cross-job artifact
+  downloads without first verifying authorization; this runner previously
+  received coordinator `403 Forbidden` responses.
+- Default-branch and tag pipelines deploy automatically. Other branches expose
+  an allowed-failure manual Deploy job, so a green feature-branch Pipeline may
+  show Deploy as skipped.
+- `.gitlab-ci.yml` intentionally suppresses duplicate
+  `merge_request_event` Pipelines on this GitLab instance. The source-branch
+  Pipeline validates the same commit, and the post-merge default-branch
+  Pipeline runs automatically.
 
-For a CI-only smoke check, validate both the YAML and the exact deploy path:
+CI smoke check:
 
 ```bash
 ruby -e 'require "yaml"; YAML.load_file(".gitlab-ci.yml"); puts "GitLab YAML syntax: OK"'
@@ -202,154 +258,93 @@ cmake --build build-deploy --target devops_app
 scripts/deploy-local.sh build-deploy/devops_app /tmp/devops-ci-smoke ci-smoke
 ```
 
-`gitlab-runner verify` should report the macOS shell runner as valid and alive.
-After a CI configuration change, push a feature branch first: expect build and
-test to pass, then merge to `main` to verify the automatic deploy job.
+## CI Diagnosis and Rescue Contract
 
-## Working Demo Commands
+`RuleBasedCiDiagnosisEngine` analyzes supplied evidence only. It must not read
+files, access GitLab, run commands, or render TUI output.
 
-Use a disposable file name when testing write/edit commands.
+`CiRescuePlanner` consumes a diagnosis and workspace snapshots only. GitLab
+reads, proposed Diff display, edits, permission handling, and CMake/CTest
+execution remain in the controller and existing tools.
 
-```text
-read README.md
-write demo-output.txt hello
-diff
-edit demo-output.txt hello => goodbye
-diff demo-output.txt
-shell pwd
-shell cd src
-pwd
-list
-history
-context
-skills
-skill file_summary README.md
-skill shell_command pwd
-skill web_search CMake build
-mcp servers
-mcp tools
-mcp call demo.echo hello
-ci diagnose gitlab 12345
-ci rescue latest
-exit
-```
+The final automatic repair recipe is deliberately narrow: it may correct one
+unique, high-confidence CMake target-name typo in `.gitlab-ci.yml`. It does not
+generate arbitrary repair commands from logs, create remote refs, commit, or
+push. Infrastructure failures such as Runner, network, Artifact, or missing
+remote refs are diagnosed without unrelated local verification.
 
-For high-risk commands such as `shell rm -rf temp`, the TUI should ask for
-confirmation. Test them only with a safe disposable target.
+GitLab evidence reading and local apply/verification use separate permission
+requests. Preserve this separation.
 
-## Web Search and MCP Configuration
+## Stable Interfaces
 
-Web Search defaults to the deterministic mock provider, so this works without
-an API key:
+- `include/tools/ToolDispatcher.h`: command parsing and execution routing.
+- `include/permission/PermissionManager.h`: risk and approval boundary.
+- `include/tui/TuiViewModel.h`: shared Agent/renderer view state. Keep
+  `ViewStatus`, `plan_steps`, and enum-based `ToolCallView::status`; do not
+  reintroduce older string-status or `plan` fields.
+- `include/tui/TuiDashboard.h`: presentation-only dashboard contract.
+- `include/diagnostics/CiDiagnosis.h`: side-effect-free diagnosis request/result
+  contract.
+- `include/diagnostics/CiRescue.h`: side-effect-free rescue-planning contract.
+- `include/skills/` and `config/skills.json`: Skill definitions and execution.
+- `include/mcp/` and `config/mcp_servers.json`: MCP protocol and server config.
+- `include/runtime/RuntimePaths.h`: source-tree and installed-package path
+  resolution.
 
-```text
-web search CMake build
-skill web_search CMake build
-```
+Change these contracts only when the user explicitly requests an interface
+change, and update every producer, consumer, test, README section, and design
+document in the same change.
 
-To use Bailian, configure environment variables outside the repository; never
-commit a key:
+## Packaging Contract
 
-```text
-WEB_SEARCH_PROVIDER=bailian
-DASHSCOPE_API_KEY=<secret>
-```
+`scripts/package.sh` creates Release archives through CPack. On macOS it builds
+`universal2` (`arm64;x86_64`). `scripts/package-windows.ps1` builds an x64
+Windows package with MSVC and vcpkg static dependencies.
 
-`DASHSCOPE_WEB_SEARCH_ENDPOINT` and `DASHSCOPE_MODEL` are optional overrides.
-The real provider requires network access; mock results are the expected local
-demo fallback.
+Installed packages must:
 
-To use DeepSeek for natural-language tasks:
+- run `bin/devops_app --version` and `bin/devops_app --doctor` outside the
+  source tree;
+- resolve `config/*.json` from the package;
+- use the current directory or `--project` as the tool workspace;
+- keep history, context, and logs outside the analyzed project.
 
-```text
-DEEPSEEK_API_KEY=<secret>
-DEEPSEEK_MODEL=deepseek-chat                 # optional
-DEEPSEEK_TIMEOUT_SECONDS=45                  # optional, 5..120
-DEEPSEEK_RETRIES=1                           # optional, 0..3
-```
+Windows claims require validation on an actual Windows/MSVC environment; do
+not present script availability alone as a verified Windows artifact.
 
-MCP servers are declared in `config/mcp_servers.json`:
+## Change and Review Policy
 
-- `demo` is a local mock server for reliable demos.
-- `filesystem` uses stdio and an `npx` command. It needs Node/npm, package
-  availability, and any required network access. If it cannot start, report
-  the error from `mcp servers`/`mcp tools`; do not hide or hard-code a path.
+This is a final project baseline, not an active roadmap. Unless the user
+explicitly expands scope:
 
-Read-only filesystem MCP tools can be auto-approved under the existing
-permission policy. Other MCP calls should preserve explicit permission checks.
+- prefer documentation corrections, narrowly scoped bug fixes, and regression
+  tests;
+- do not add speculative features or broad dependency layers;
+- do not weaken permissions, evidence collection, or verification for a faster
+  demo;
+- do not change CI behavior only to make one branch look green;
+- keep README, workflow documentation, and actual code behavior consistent.
 
-## Important Interfaces and Ownership
-
-- `include/tools/ToolDispatcher.h` and `src/tools/ToolDispatcher.cpp` are the
-  command-routing hub. New commands need parsing, execution, user-facing
-  errors, and the appropriate permission path.
-- Diff state is held by `ToolDispatcher` in memory. It intentionally does not
-  survive an application restart.
-- `include/tui/TuiViewModel.h` is shared by `TuiApp` and `TuiRenderer`.
-  Keep `ViewStatus`, `plan_steps`, and enum-based `ToolCallView::status`
-  consistent at every call site.
-- `include/tui/TuiDashboard.h` is the contract for the new dashboard. The
-  renderer consumes `TuiDashboardViewModel` and returns terminal lines. It
-  must not call `Agent`, `ToolDispatcher`, shell, files, or the network.
-- `include/diagnostics/CiDiagnosis.h` is the contract for CI analysis. A
-  controller collects evidence through existing tools and permissions; a
-  `CiDiagnosisEngine` is side-effect free and only analyzes the supplied
-  `CiDiagnosisRequest`.
-- `include/diagnostics/CiRescue.h` is the side-effect-free rescue-planning
-  contract. It consumes an existing diagnosis and workspace snapshots; the
-  controller must keep GitLab reads, file edits, shell execution, permissions,
-  and proposed Diff display outside the planner.
-- `include/mcp`, `src/mcp` own MCP protocol/config/session behavior.
-- `include/skills`, `src/skills`, and `config/skills.json` own Skills.
-  Dedicated Web/MCP Skills should use an executor, then return to
-  `ToolDispatcher`; do not bypass permission or task handling.
-- `include/permission`, `src/permission`, and `config/permissions.json` are
-  owned by the permission contributor. Do not broadly rewrite them while
-  implementing another feature.
-- Only one person should edit `CMakeLists.txt` during merge-heavy work.
-
-## Current Follow-up Priorities
-
-1. Keep `ci rescue latest` covered by disposable failed GitLab Jobs and verify
-   both permission prompts, the Diff, and the final CMake/CTest report.
-2. Keep TUI rendering, diagnosis rules, and rescue planning independent. The
-   planner and diagnosis engine must remain free of file, shell, network, and
-   ANSI rendering side effects.
-3. Add further repair recipes only when the match is deterministic, the Diff
-   is narrow, and tests cover ambiguous/no-op cases. Do not turn arbitrary CI
-   logs into generated shell commands.
-4. Persist rescue evidence, plan, Diff, and verification results so a developer
-   can inspect or replay a previous incident.
-5. Keep Mock Web Search and demo MCP as reliable offline demos.
-6. Keep README/design/milestones aligned with actual merged code and preserve
-   the format check in CI.
-
-## Review Checklist
-
-Before claiming a feature or merge is complete:
+Before reporting a change complete:
 
 ```bash
 git status --short --branch
+git diff --check
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Then manually run the relevant TUI command. For a merge involving Diff or
-ViewModel code, at minimum test `write -> diff`; for Web/MCP code test the
-mock/demo path before relying on external services.
+Then run the relevant manual path:
 
-For a GitLab CI change, also run the CI smoke commands above. A feature-branch
-pipeline is complete when build/test pass and its manual deploy job is skipped;
-the deploy job itself must be verified after the branch is merged to `main`.
+- TUI/Diff: `write` -> `diff`.
+- Skills/Web/MCP: test the Mock/Demo path before external services.
+- CI diagnosis/rescue: test the intended local log or disposable failed Job,
+  both permission boundaries, the proposed Diff, and the final verification
+  output.
+- Packaging: extract the archive and run `--version` and `--doctor` outside the
+  source tree.
 
-The code style is Google-based `.clang-format`. If `clang-format` is available,
-check with:
-
-```bash
-./scripts/format.sh --check
-```
-
-Keep bulk formatting in a separate commit. If format checking fails only on
-pre-existing unrelated files, report it instead of hiding the functional diff
-inside a broad reformat.
+Do not claim success for checks that were not run. Report pre-existing or
+environment-specific failures directly.

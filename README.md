@@ -1,307 +1,314 @@
 # AI Coding Agent
 
-本项目是武汉大学暑期 DevOps 实践项目，选题为“AI 编程智能体”。
+武汉大学暑期 DevOps 实践项目。AI Coding Agent 是一个使用 C++17 开发的终端编程智能体，
+面向本地开发、工具调用和 GitLab CI 故障处理。
 
-这是一个 C++17 终端 AI 编程智能体，支持自然语言任务、多轮上下文、本地工具调用、
-权限确认、Diff、历史回放、Web Search、Skills 和 MCP。项目使用 GitLab CI 与本地
-macOS shell runner 执行 CMake 构建和 CTest。
+项目的重点不是让大模型直接控制计算机，而是将任务理解、工具路由、权限确认、执行证据、
+Diff、历史记录和验证结果组织成一个可审查的受控执行闭环。
 
-## Current Status (2026-07-16)
+当前仓库为 **v1.0.0 最终交付版本**。
 
-基础闭环已经完成：
+## 核心能力
 
-```text
-TUI -> Agent -> LlmClient -> Tool Calls -> ToolDispatcher
-                                      -> PermissionManager -> Tool
-                                      -> SkillRegistry / McpClient / Web Search
-                                      -> Logging / History / Context -> TUI
-```
+| 能力 | 说明 |
+| --- | --- |
+| TUI Dashboard | 在终端中展示任务计划、对话结果、工具时间线、Diff、权限请求、CI 诊断和运行状态 |
+| 自然语言任务 | 通过 `LlmClient`/`DeepSeekClient` 理解任务并生成结构化工具调用 |
+| 本地开发工具 | 读取、写入、编辑文件，浏览目录，切换工作目录并执行 Shell 命令 |
+| 安全控制 | 所有风险操作统一经过 `PermissionManager`；危险命令和文件修改需要明确确认 |
+| Diff 与追溯 | 写入和编辑产生统一 Diff；History、Replay、Rerun、Context 和结构化日志可用于复盘 |
+| Skills | 从 `config/skills.json` 加载高层能力，并回到统一工具路由执行 |
+| MCP | 支持本地 Mock、stdio 和 Streamable HTTP 工具发现与调用 |
+| Web Search | 默认提供可离线演示的 Mock Provider，也可接入阿里云百炼 |
+| CI Diagnosis | 分析本地日志或 GitLab Job，输出根因、证据、严重级别、可重试性和建议 |
+| Red2Green CI Rescue | 发现失败 Job、生成修复或复现计划、显示 Diff，并在授权后执行本地验证 |
+| 可移植打包 | 使用 CPack 生成 macOS/Linux 压缩包，并提供 Windows 打包脚本 |
 
-- `read`、`write`、`edit`、`diff`、`shell`、`pwd`、`list` 可用。
-- DeepSeek 已接入自然语言任务，不再设置固定的模型/工具交互轮数上限。
-- 安全 Shell 命令自动通过；危险命令、AI 写入和编辑保留确认。
-- Web Search 支持 Mock 和百炼 Provider，并包含超时与重试。
-- MCP 支持 stdio/Streamable HTTP 服务列表、工具发现和调用；本地 `demo` Server
-  可稳定演示。外部工具由 `mcp tools` 显式发现，之后才会加入当前会话的 LLM 工具列表，
-  避免普通对话隐式启动进程或访问网络。
-- History、Replay、Rerun、Context 和结构化执行日志可用。
-- GitLab CI 使用独立的 Build、Test、Deploy 阶段；每个 Job 使用独立构建目录，
-  默认分支和 Tag 自动部署，功能分支可手动部署。
-- Red2Green CI Rescue 可以自动寻找最近失败的 GitLab Job，生成本地复现计划，展示确定性
-  修复 Diff，并在两次权限确认后应用修复和运行 CMake/CTest 验证。
-
-## Product Differentiators
-
-项目把基础 Agent 能力组织成两个可以独立验收的开发工作流。
-
-### 1. TUI Dashboard（首版已实现）
-
-`codex/tui-dashboard` 已把当前线性输出升级为执行驾驶舱：
-
-- 项目/分支状态与 AI 运行状态；
-- 计划步骤、对话结果和工具调用时间线；
-- Diff、权限确认和 CI 诊断摘要；
-- 模型 Provider、轮次、上下文大小、耗时和网络状态。
-- 宽终端双栏、窄终端堆叠以及终端滚动区完整输出；
-- UTF-8/CJK 终端列宽处理，中文内容不会破坏面板边框。
-- 标题、任务状态、错误、权限风险、Diff 和网络状态使用分层颜色。
-
-统一接口：[include/tui/TuiDashboard.h](include/tui/TuiDashboard.h)。实现者只消费
-`TuiDashboardViewModel` 并渲染终端行，不得直接调用 Agent、工具、文件或网络。
-下一步只补键盘事件循环和持续刷新，不再改动该共享 ViewModel 接口。
-
-### 2. CI Diagnosis 与 Red2Green Rescue
-
-离线日志和 GitLab API 两种证据来源均已支持：
+## 系统架构
 
 ```text
-ci diagnose job.log
-ci diagnose gitlab <job-id>
-ci rescue latest [branch]
-ci rescue gitlab <job-id>
+TuiApp
+  -> Agent -> Task
+      -> LlmClient / DeepSeekClient
+      -> ToolDispatcher
+          -> PermissionManager -> File / Shell Tool
+          -> SkillRegistry -> SkillExecutor -> ToolDispatcher
+          -> WebSearchTool
+          -> McpClient
+      -> ToolResult -> Context / History / Logs -> TUI Dashboard
 ```
 
-命令会给出：
+架构遵循四个原则：
 
-- 失败摘要和运行状态；
-- 根因、严重级别和对应证据；
-- 可重试判断和下一步建议；
-- GitLab 模式会读取 Job 元数据、Pipeline 元数据和 Job Trace，并展示 Pipeline、Job、分支、
-  Commit 与 URL；Trace 或 Pipeline 元数据无法读取时会明确标注证据不完整。
-- 规则覆盖 Docker 拉取、Runner/tag、网络、GitLab YAML、Artifact/Cache、磁盘空间、
-  平台工具链、依赖、CMake、编译和 CTest 失败。
+1. 模型负责理解和选择工具，不直接读写本机。
+2. `ToolDispatcher` 是固定命令、模型调用、Skill 和 MCP 的统一入口。
+3. `PermissionManager` 在副作用发生前完成风险判断和用户确认。
+4. 工具输出、错误、耗时、Diff 和验证结果必须留下可追踪证据。
 
-统一接口：[include/diagnostics/CiDiagnosis.h](include/diagnostics/CiDiagnosis.h)。诊断引擎
-只能分析传入的 `CiEvidence`；收集日志、读取文件、执行 Shell 必须通过
-`ToolDispatcher -> PermissionManager`。
+详细流程与答辩图见 [docs/workflow.md](docs/workflow.md)。
 
-具体实现位于
-[include/diagnostics/RuleBasedCiDiagnosisEngine.h](include/diagnostics/RuleBasedCiDiagnosisEngine.h)。
-它是确定性、无网络、无副作用的规则引擎；GitLab API 读取由独立的
-`GitLabCiEvidenceCollector` 完成，再把证据交给引擎。这样网络、权限和诊断规则彼此隔离。
+## 技术栈
 
-`ci rescue` 在诊断之上形成“发现失败 -> 解释证据 -> 生成计划 -> 审核 Diff -> 本地验证”的
-闭环。当前自动修复刻意保持窄而可靠：仅当 Job 日志中的 CMake 目标名与
-`CMakeLists.txt` 中唯一的真实目标高度接近，且错误名称在 `.gitlab-ci.yml` 中只出现一次时，
-才提出单行替换。GitLab 读取和本地修改分别需要确认；没有确定性修复时只运行安全复现计划，
-基础设施类故障则只报告，不执行无意义的本地构建。
+- C++17
+- CMake 3.16+、CTest、CPack
+- libcurl
+- nlohmann/json
+- GitLab CI/CD + macOS Shell Runner
+- Jenkins Pipeline 与 Ansible 部署示例
+- JSON 配置与本地历史存储
 
-统一规划接口：[include/diagnostics/CiRescue.h](include/diagnostics/CiRescue.h)。
-`CiRescuePlanner` 只根据诊断证据和工作区快照生成计划，不读写文件、不访问网络、不执行命令；
-实际修改和验证仍由 `ToolDispatcher -> PermissionManager -> FileEditTool/ShellTool` 完成。
+## 快速开始
 
-## Requirements
+### 环境要求
 
-- CMake >= 3.16
-- C++17 compiler
-- Windows: MSVC 2022
-- macOS: Apple Clang
-- Linux: GCC
+- CMake 3.16 或更高版本
+- 支持 C++17 的编译器
+- libcurl
+- nlohmann/json
 
-The built-in line editor supports UTF-8 input and command-name Tab completion without an
-additional terminal-input dependency.
+macOS 可使用 Homebrew 安装依赖：
 
-Interactive input can span multiple lines. Press `Enter` to submit the complete buffer,
-`Ctrl+Enter` to insert a newline on Windows, or `Ctrl+J` as the portable Linux/terminal
-fallback. Use `Up` and `Down` to recall submitted inputs. Press `Esc` to cancel the current buffer; `Ctrl+C` keeps its normal terminal
-interrupt behavior. Direct `write` commands and AI `write_file` calls preserve embedded
-newlines instead of truncating content after the first line. AI `edit_file` calls pass
-`path`, `old_text`, and `new_text` as structured values, so multiline replacements and
-text containing ` => ` are not damaged by command parsing.
+```bash
+brew install cmake curl nlohmann-json
+```
 
-## Build
+Ubuntu/Debian 可使用：
+
+```bash
+sudo apt-get update
+sudo apt-get install -y cmake g++ libcurl4-openssl-dev nlohmann-json3-dev
+```
+
+Windows 推荐 Visual Studio 2022、CMake 与 vcpkg；仓库中的 `vcpkg.json` 声明了所需依赖。
+
+### 构建与测试
 
 ```bash
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
+```
+
+也可以使用脚本：
+
+```bash
+./scripts/build.sh
+./scripts/test.sh
+```
+
+### 运行
+
+```bash
 ./build/devops_app
 ```
 
-## Portable packages
-
-程序支持从安装包目录读取 `config/*.json`，同时继续在启动目录或 `--project` 指定目录
-中执行开发工具。History、Context 与运行日志保存在用户数据目录，不会写入被分析的项目：
-
-- macOS：`~/Library/Application Support/DevOpsAgent`
-- Windows：`%APPDATA%\\DevOpsAgent`
-- Linux：`$XDG_STATE_HOME/devops-agent` 或 `~/.local/state/devops-agent`
-
-macOS/Linux 生成 Release 压缩包；macOS 默认构建可同时运行于 Apple Silicon 与 Intel
-Mac 的 `universal2` 版本：
+指定需要操作的项目目录：
 
 ```bash
-./scripts/package.sh
+./build/devops_app --project /path/to/project
 ```
 
-解压后可以从任意目录运行：
+检查版本、配置目录和运行数据目录：
 
 ```bash
-bin/devops_app --doctor
-bin/devops_app --project /path/to/project
+./build/devops_app --version
+./build/devops_app --doctor
 ```
 
-Windows 推荐在 Windows 10/11 + Visual Studio 2022 C++ 工具链上构建，并使用静态依赖，
-以减少目标机器的运行库要求。以 vcpkg 为例：
+## 使用方式
 
-```powershell
-vcpkg install curl:x64-windows-static nlohmann-json:x64-windows-static
-cmake -S . -B build-package -A x64 -DBUILD_TESTING=OFF `
-  -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake `
-  -DVCPKG_TARGET_TRIPLET=x64-windows-static
-cmake --build build-package --config Release --target devops_app
-cpack --config build-package/CPackConfig.cmake -C Release -B build-package/dist
-```
+启动后输入 `help` 查看完整帮助。常用命令如下：
 
-配置好 `VCPKG_ROOT` 后，也可以直接执行：
+| 命令 | 用途 |
+| --- | --- |
+| `read <path>` | 读取文件 |
+| `write <path> <text>` | 写入文件并生成 Diff |
+| `edit <path> <old> => <new>` | 替换文件内容并生成 Diff |
+| `diff [path]` | 查看本次会话最近一次或指定文件的 Diff |
+| `shell <command>` | 执行 Shell 命令 |
+| `shell cd <directory>` | 修改当前会话的工具工作目录 |
+| `pwd`、`list [path]`、`ls [path]` | 查看工作目录和文件 |
+| `history [task-id]` | 查看任务历史或指定任务 |
+| `replay <task-id>` | 回放历史任务 |
+| `rerun <task-id>` | 使用原输入重新执行任务 |
+| `context`、`context clear` | 查看或清理对话上下文 |
+| `skills`、`skill <name> [args]` | 查看并调用 Skill |
+| `web search <query>` | 使用当前 Provider 搜索 |
+| `mcp servers`、`mcp tools` | 查看 MCP 服务和已发现工具 |
+| `mcp call <tool> [args]` | 调用 MCP 工具 |
+| `ci diagnose ...` | 诊断本地或 GitLab CI 失败 |
+| `ci rescue ...` | 执行权限受控的 Red2Green 修复流程 |
+| `exit`、`quit` | 退出程序 |
 
-```powershell
-.\scripts\package-windows.ps1
-```
+输入支持 UTF-8、命令名 Tab 补全和历史回忆。`Enter` 提交完整输入，Windows 下
+`Ctrl+Enter` 可插入换行，其他终端可使用 `Ctrl+J`；`Esc` 取消当前输入。
 
-`--doctor` 会显示实际可执行文件、项目、配置和用户数据路径，并检查三个发行配置文件。
-`DEVOPS_AGENT_CONFIG_DIR` 与 `DEVOPS_AGENT_STATE_DIR` 可用于覆盖默认目录。
+## AI 与外部服务配置
 
-## GitLab CI/CD
+所有密钥必须通过环境变量提供，不得提交到仓库。
 
-Pipeline 按以下顺序执行：
-
-```text
-build_project -> test_project -> deploy_local
-```
-
-- `build_project` 负责配置和编译，尽早发现构建问题。
-- `test_project` 在独立的 `build-test` 目录重新构建测试目标并运行 CTest，避免
-  Shell Runner 工作目录互相影响。测试失败会直接令 Pipeline 失败。
-- `deploy_local` 只有在 Build/Test 成功后才能运行。默认分支与 Tag 自动部署，其他分支
-  显示为可选的手动 Job。它会在自身的 `build-deploy` 目录重新构建 `devops_app`，不下载
-  跨 Job artifact，因此不会受 GitLab artifact 下载授权失败影响；产物部署到 Runner 的
-  `/tmp/devops_app/$CI_PROJECT_PATH_SLUG`，并保留按 Commit SHA 划分的 release。
-
-当分支已有 Merge Request 时，CI 保留 source branch pipeline 作为唯一的校验结果，并跳过
-该 GitLab 实例会额外创建且可能报配置错误的 merge-request pipeline；合入默认分支后仍会
-自动执行 build、test 和 deploy。
-
-本地验证部署脚本：
+### DeepSeek
 
 ```bash
-scripts/deploy-local.sh build/devops_app /tmp/devops_app/local local-test
+export DEEPSEEK_API_KEY="<api-key>"
+export DEEPSEEK_MODEL="deepseek-chat"                    # 可选
+export DEEPSEEK_API_ENDPOINT="https://api.deepseek.com/chat/completions" # 可选
+export DEEPSEEK_TIMEOUT_SECONDS=45                        # 可选，5..120
+export DEEPSEEK_RETRIES=1                                 # 可选，0..3
 ```
 
-Ansible 入口仍位于 `deploy/ansible/playbook.yml`。它现在会严格检查构建产物和部署结果，
-不再忽略复制失败；需要 Runner 预先安装 `ansible-playbook` 后再接入 CI Job。
+没有配置 `DEEPSEEK_API_KEY` 时，固定命令、Mock Web Search、Demo MCP 和离线 CI 诊断仍可使用。
 
-### GitLab CI Evidence Collection
+### Web Search
 
-本地直接诊断远程 Job 时，令牌只从环境变量读取，绝不写入配置、历史或诊断报告：
-
-```bash
-export GITLAB_API_URL="https://gitlab.example.com/api/v4"
-export GITLAB_PROJECT_ID="group/project"  # 也可以是数值 Project ID
-export GITLAB_TOKEN="<read_api_or_project_access_token>"
-export GITLAB_CI_TIMEOUT_SECONDS=20        # 可选，5..120
-export GITLAB_CI_RETRIES=1                 # 可选，0..3
-./build/devops_app
-```
-
-随后运行：
-
-```text
-ci diagnose gitlab 12345
-ci rescue latest
-ci rescue latest main
-ci rescue gitlab 12345
-```
-
-该命令是外部只读操作，仍会经过 `PermissionManager` 的显式确认。若程序运行在 GitLab Job
-中，`CI_API_V4_URL`、`CI_PROJECT_ID` 和 `CI_JOB_TOKEN` 可作为对应环境变量的后备值；本地
-模式优先使用 `GITLAB_*` 变量。没有网络或令牌时，继续使用 `ci diagnose <job-log-file>`
-进行完全离线诊断。`ci rescue` 会先确认远程证据读取，再把本地复现步骤和可能的修复 Diff
-展示给用户进行第二次确认；它不会自动提交或推送代码。
-
-基础演示命令：
-
-```text
-read README.md
-write demo-output.txt hello
-diff
-shell ls
-ci diagnose job.log
-ci diagnose gitlab 12345
-ci rescue latest
-skill web_search CMake build
-mcp servers
-mcp tools
-history
-context
-```
-
-## Web Search
-
-Mock 搜索不需要网络，适合测试：
+默认 Mock Provider 无需网络：
 
 ```bash
 export WEB_SEARCH_PROVIDER=mock
 ```
 
-真实联网搜索推荐使用阿里云百炼：
+使用阿里云百炼：
 
 ```bash
 export WEB_SEARCH_PROVIDER=bailian
-export DASHSCOPE_API_KEY="你的百炼 API Key"
-./build/devops_app
+export DASHSCOPE_API_KEY="<api-key>"
+export DASHSCOPE_MODEL="qwen-plus" # 可选
 ```
 
-可选配置：
+### MCP
+
+MCP 服务配置位于 `config/mcp_servers.json`：
+
+- `demo`：内置本地 Mock，用于稳定演示。
+- `filesystem`：通过 stdio 启动文件系统 MCP Server，需要 Node.js/npm。
+- `remote-example`：禁用状态的 Streamable HTTP 配置模板。
+
+程序不会在普通对话中隐式发现外部 MCP 工具。需要先运行 `mcp tools`，工具才会加入当前会话
+可用列表。
+
+## CI Diagnosis 与 Red2Green Rescue
+
+### 诊断命令
+
+```text
+ci diagnose <job-log-file>
+ci diagnose gitlab <job-id>
+ci rescue latest [branch]
+ci rescue gitlab <job-id>
+```
+
+离线诊断直接分析日志文件。GitLab 模式需要以下环境变量：
 
 ```bash
-export DASHSCOPE_MODEL=qwen-plus
-export DASHSCOPE_WEB_SEARCH_ENDPOINT="https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
-export DASHSCOPE_WEB_SEARCH_TIMEOUT_SECONDS=45
-export DASHSCOPE_WEB_SEARCH_RETRIES=1
+export GITLAB_API_URL="https://gitlab.example.com/api/v4"
+export GITLAB_PROJECT_ID="group/project"
+export GITLAB_TOKEN="<read-api-token>"
+export GITLAB_CI_TIMEOUT_SECONDS=20 # 可选，5..120
+export GITLAB_CI_RETRIES=1          # 可选，0..3
 ```
 
-## AI 接口框架
+在 GitLab Job 内部运行时，程序也可使用 `CI_API_V4_URL`、`CI_PROJECT_ID` 和
+`CI_JOB_TOKEN` 作为后备值。
 
-项目提供独立的 `LlmClient` 接口和 `DeepSeekClient` 实现。配置 API Key 后，非固定
-命令格式的自然语言任务会由 Agent 发送给模型。模型可选择读取、写入、编辑文件，执行
-Shell 命令，列出目录、查看工作目录或进行网页搜索；每次工具执行仍由
-`ToolDispatcher` 和 `PermissionManager` 处理，写入、编辑和危险命令不会绕过确认。
+### Rescue 流程
 
-Agent 不再用固定轮数中断“模型请求 → 工具调用 → 工具结果回传”。对于 Web Search，
-一次搜索取得有效结果后会关闭本次任务的搜索工具并要求模型立即整理答案；连续两次没有
-有效结果时也会停止搜索并明确报告 Provider/网络限制，避免模型反复改写关键词。
-`read <file>`、`shell <command>`、`history` 等固定命令保持原有直接路由，不会请求模型。
+```text
+读取 Job/Pipeline/Trace
+  -> 规则诊断
+  -> 生成确定性修复或本地复现计划
+  -> 展示权限请求与 Diff
+  -> 执行 CMake/CTest
+  -> 返回验证证据
+```
 
-DeepSeek 配置放在仓库外：
+远程证据读取和本地修改/执行使用两次独立权限确认。当前自动修改只处理
+`.gitlab-ci.yml` 中唯一、高置信度的 CMake target 拼写错误。Runner、网络、远程 Ref、
+Artifact 等基础设施故障只进行诊断，不执行无意义的本地构建。Rescue 不会自动 commit 或 push。
+
+## GitLab CI/CD
+
+Pipeline 固定为：
+
+```text
+build_project -> test_project -> deploy_local
+```
+
+- `build_project`：检查格式，执行 CMake 配置和完整构建。
+- `test_project`：在独立的 `build-test` 目录构建 `devops_tests` 并运行 CTest。
+- `deploy_local`：在 `build-deploy` 中重新构建 `devops_app`，再部署到 Runner 本地目录。
+- 默认分支和 Tag 自动部署；其他分支的 Deploy 为允许失败的手动 Job。
+- 当前 GitLab 实例的重复 `merge_request_event` Pipeline 被显式跳过，普通分支 Pipeline
+  作为唯一 Build/Test 校验。
+
+本地 CI 冒烟检查：
 
 ```bash
-export DEEPSEEK_API_KEY="你的 DeepSeek API Key"
-export DEEPSEEK_MODEL="deepseek-chat" # 可选
-export DEEPSEEK_API_ENDPOINT="https://api.deepseek.com/chat/completions" # 可选
-export DEEPSEEK_TIMEOUT_SECONDS=45 # 可选，范围 5～120
-export DEEPSEEK_RETRIES=1 # 可选，额外重试次数，范围 0～3
+ruby -e 'require "yaml"; YAML.load_file(".gitlab-ci.yml"); puts "GitLab YAML syntax: OK"'
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
 
-DeepSeek 默认单次请求最多等待 45 秒。超时、连接失败、HTTP 429 和 5xx 会额外重试
-1 次；工具结果在回传模型前单条最多保留 8000 个字符，避免复杂任务持续读取文件后令
-请求上下文过大。
+## 打包与运行数据
 
-百炼搜索默认每次请求最多等待 45 秒，遇到超时、连接失败、HTTP 429 或 5xx 时重试
-1 次。超时可配置为 5～120 秒，额外重试次数可配置为 0～3。请求会启用
-`forced_search`，减少模型未执行联网检索而返回 0 条来源的情况。
+macOS/Linux：
 
-天气等实时问题必须使用 `WEB_SEARCH_PROVIDER=bailian`。默认 `mock` Provider 只有离线
-技术文档样例，不会提供真实天气；此时 Agent 会在两次空结果后说明限制，而不是无限搜索。
+```bash
+./scripts/package.sh
+```
 
-DeepSeek AI 推理和百炼联网搜索使用不同的 Provider 和 Key，均不得提交到仓库。
+Windows PowerShell：
 
-## Documents
+```powershell
+$env:VCPKG_ROOT = "C:\vcpkg"
+.\scripts\package-windows.ps1
+```
 
-- `docs/requirements.md`: 需求说明。
-- `docs/design.md`: 架构设计。
-- `docs/api.md`: 内部接口草案。
-- `docs/devops.md`: DevOps 流程规划。
-- `docs/milestones.md`: 开发里程碑。
-- `docs/git-workflow.md`: Git 协作流程。
-- `AGENTS.md`: 当前代码基线、接口边界、协作规则和下一步优先级。
+安装包中的 `config/*.json` 从程序目录解析；History、Context 和日志保存在用户数据目录：
+
+- macOS：`~/Library/Application Support/DevOpsAgent`
+- Windows：`%APPDATA%\DevOpsAgent`
+- Linux：`$XDG_STATE_HOME/devops-agent` 或 `~/.local/state/devops-agent`
+
+可使用 `DEVOPS_AGENT_CONFIG_DIR` 和 `DEVOPS_AGENT_STATE_DIR` 覆盖默认路径。
+
+## 项目结构
+
+```text
+DevOps/
+├── config/        # 权限、Skills 和 MCP 配置
+├── deploy/        # Jenkins 与 Ansible 配置
+├── docs/          # 需求、设计、接口、流程与 UML 文档
+├── include/       # C++ 公共头文件
+├── scripts/       # 构建、测试、格式检查、部署和打包脚本
+├── src/           # Agent、工具、TUI、CI、MCP 等实现
+├── tests/         # 核心测试与 MCP 测试服务
+├── .gitlab-ci.yml # GitLab Build/Test/Deploy Pipeline
+├── CMakeLists.txt # 构建、测试、安装与 CPack 配置
+└── AGENTS.md      # 最终基线与维护约束
+```
+
+## 文档
+
+- [工作流与答辩说明](docs/workflow.md)
+- [需求说明](docs/requirements.md)
+- [架构设计](docs/design.md)
+- [内部接口](docs/api.md)
+- [Git 协作流程](docs/git-workflow.md)
+- [运行日志说明](docs/log-information.md)
+- [里程碑](docs/milestones.md)
+- [UML 文档](docs/uml/)
+- [维护者说明](AGENTS.md)
+
+## 最终交付边界
+
+本版本已经完成课程项目确定的基础编程智能体闭环、TUI Dashboard、权限系统、Skills、MCP、
+Web Search、历史追溯、GitLab CI Diagnosis/Rescue、Build/Test/Deploy 和可移植打包流程。
+
+最终版本刻意保留以下安全边界：
+
+- 不根据任意日志生成并执行任意修复命令。
+- 不绕过权限确认修改文件或执行高风险操作。
+- 不自动提交或推送 CI 修复。
+- 不把真实 API Key、Token 或用户运行数据写入仓库。
+- Windows 打包脚本需要在真实 Windows + MSVC 环境中执行验证。
