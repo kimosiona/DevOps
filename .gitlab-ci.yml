@@ -36,7 +36,7 @@ test_project:
       artifacts: false
   script:
     - cmake -S . -B build-test
-    - cmake --build build-test --target devops_tes
+    - cmake --build build-test --target devops_tests
     - ctest --test-dir build-test --output-on-failure
 
 deploy_local:
