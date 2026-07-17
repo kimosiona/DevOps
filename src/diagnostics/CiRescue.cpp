@@ -1,6 +1,7 @@
 #include "diagnostics/CiRescue.h"
 
 #include <algorithm>
+#include <cctype>
 #include <limits>
 #include <regex>
 #include <sstream>
@@ -93,14 +94,28 @@ std::string ClosestTarget(const std::string& unknown_target,
     return closest;
 }
 
-std::size_t CountOccurrences(const std::string& content, const std::string& value) {
+bool IsCmakeTargetCharacter(char character) {
+    const auto value = static_cast<unsigned char>(character);
+    return std::isalnum(value) || character == '_' || character == '.' || character == ':' ||
+           character == '+' || character == '-';
+}
+
+std::size_t CountTargetOccurrences(const std::string& content, const std::string& value) {
     if (value.empty()) {
         return 0;
     }
+
     std::size_t count = 0;
     std::size_t position = 0;
     while ((position = content.find(value, position)) != std::string::npos) {
-        ++count;
+        const bool has_left_boundary =
+            position == 0 || !IsCmakeTargetCharacter(content[position - 1]);
+        const std::size_t end = position + value.size();
+        const bool has_right_boundary =
+            end == content.size() || !IsCmakeTargetCharacter(content[end]);
+        if (has_left_boundary && has_right_boundary) {
+            ++count;
+        }
         position += value.size();
     }
     return count;
@@ -154,7 +169,7 @@ CiRescuePlan CiRescuePlanner::CreatePlan(const CiDiagnosisRequest& request,
     CiRescuePlan plan;
     const std::string unknown_target = FindUnknownTarget(CombinedEvidence(request));
     if (!unknown_target.empty() && !workspace.gitlab_ci_content.empty() &&
-        CountOccurrences(workspace.gitlab_ci_content, unknown_target) == 1) {
+        CountTargetOccurrences(workspace.gitlab_ci_content, unknown_target) == 1) {
         const std::string replacement =
             ClosestTarget(unknown_target, ExtractCmakeTargets(workspace.cmake_content));
         if (!replacement.empty()) {
@@ -191,6 +206,13 @@ CiRescuePlan CiRescuePlanner::CreatePlan(const CiDiagnosisRequest& request,
         plan.summary = "Apply one deterministic CI target repair, then verify the project locally.";
     } else if (!plan.steps.empty()) {
         plan.summary = "Reproduce the failed build or test path and verify it locally.";
+    } else if (HasFinding(report, "git_remote_ref_missing")) {
+        const std::string ref = request.target.branch.empty()
+                                    ? "the job source ref"
+                                    : "ref '" + request.target.branch + "'";
+        plan.summary = "GitLab could not fetch " + ref +
+                       ". Restore or push the missing branch or tag, then retry the remote job; "
+                       "no local code change or verification is appropriate.";
     } else {
         plan.summary =
             "No safe local execution plan was generated for this infrastructure-only failure.";

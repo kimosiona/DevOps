@@ -28,6 +28,7 @@ build_project:
     - cmake -S . -B build
     - cmake --build build
 
+
 test_project:
   stage: test
   needs:

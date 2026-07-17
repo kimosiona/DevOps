@@ -96,6 +96,23 @@ std::vector<DiagnosisRule> BuildRules() {
             false,
         },
         {
+            "git_remote_ref_missing",
+            FindingSeverity::Error,
+            "GitLab job source branch or tag is missing",
+            "The runner could not fetch the source ref requested by the job, so no build script "
+            "or test command started.",
+            {"fatal: couldn't find remote ref refs/heads/",
+             "fatal: couldn't find remote ref refs/tags/",
+             "fatal: could not find remote ref refs/heads/",
+             "fatal: could not find remote ref refs/tags/"},
+            {"Confirm that the failed job's branch or tag still exists on the GitLab remote.",
+             "Restore or push the missing ref, then retry the job; no local source-code change "
+             "can repair a missing remote ref.",
+             "If the ref was intentionally deleted, diagnose a failed job from an existing "
+             "branch or commit instead."},
+            false,
+        },
+        {
             "network_failure",
             FindingSeverity::Error,
             "Network request failed or timed out",
