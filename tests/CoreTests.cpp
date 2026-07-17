@@ -504,7 +504,8 @@ int main(int argc, char* argv[]) {
 
     devops::diagnostics::CiRescueWorkspace rescue_workspace;
     rescue_workspace.gitlab_ci_content =
-        "build_project:\n  script:\n    - cmake --build build --target devops_ap\n";
+        "build_project:\n  script:\n    - cmake --build build --target devops_ap\n"
+        "deploy_local:\n  script:\n    - cmake --build build-deploy --target devops_app\n";
     rescue_workspace.cmake_content = "add_executable(devops_app src/main.cpp)\n";
     devops::diagnostics::CiRescuePlanner rescue_planner;
     const auto rescue_plan = rescue_planner.CreatePlan(target_failure_request,
@@ -561,6 +562,32 @@ int main(int argc, char* argv[]) {
         rescue_planner.CreatePlan(docker_diagnosis_request, docker_diagnosis, rescue_workspace);
     Check(!infrastructure_rescue_plan.repair.available && infrastructure_rescue_plan.steps.empty(),
           "CI rescue should not run local build commands for infrastructure-only failures");
+
+    devops::diagnostics::CiDiagnosisRequest missing_ref_request;
+    missing_ref_request.target.provider = devops::diagnostics::CiProvider::GitLab;
+    missing_ref_request.target.branch = "demo-red2green";
+    missing_ref_request.evidence.push_back(
+        {"gitlab_job_trace",
+         "Getting source from Git repository\n"
+         "fatal: couldn't find remote ref refs/heads/demo-red2green\n"
+         "ERROR: Job failed: exit status 128",
+         "GET /projects/42/jobs/28100/trace", 128, false});
+    const auto missing_ref_diagnosis = diagnosis_engine.Diagnose(missing_ref_request);
+    const auto missing_ref_finding =
+        std::find_if(missing_ref_diagnosis.findings.begin(), missing_ref_diagnosis.findings.end(),
+                     [](const devops::diagnostics::CiFinding& finding) {
+                         return finding.code == "git_remote_ref_missing";
+                     });
+    Check(missing_ref_diagnosis.status == devops::diagnostics::CiRunStatus::Failed &&
+              missing_ref_finding != missing_ref_diagnosis.findings.end() &&
+              !missing_ref_finding->retryable,
+          "missing Git refs should be diagnosed as a non-retryable source-fetch failure");
+    const auto missing_ref_rescue_plan =
+        rescue_planner.CreatePlan(missing_ref_request, missing_ref_diagnosis, rescue_workspace);
+    Check(!missing_ref_rescue_plan.repair.available && missing_ref_rescue_plan.steps.empty() &&
+              missing_ref_rescue_plan.summary.find("demo-red2green") != std::string::npos,
+          "CI rescue should not run local verification or claim success when the remote ref is "
+          "missing");
 
     auto gitlab_http = std::make_shared<FakeHttpClient>();
     gitlab_http->get_responses = {
